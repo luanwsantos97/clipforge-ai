@@ -1,0 +1,1106 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Scissors,
+  Play,
+  Pause,
+  RotateCcw,
+  Save,
+  CopyPlus,
+  Loader2,
+  RefreshCw,
+  Film,
+  Sparkles,
+  FlipHorizontal2,
+  Volume2,
+  VolumeX,
+  Gauge,
+  Sun,
+  LayoutTemplate,
+  Music,
+  Mic,
+  Upload,
+  Trash2,
+  ShieldCheck,
+} from 'lucide-react'
+import { api } from '../api/client'
+
+const COLOR_PRESETS = [
+  { id: 'none', label: 'Original', css: '' },
+  { id: 'vivid', label: 'Vibrante', css: 'contrast(1.12) saturate(1.28) brightness(1.03)' },
+  { id: 'cinema', label: 'Cinema', css: 'contrast(1.14) saturate(0.92) sepia(0.14) brightness(0.98)' },
+  { id: 'retro_vhs', label: 'VHS Retrô 80/90', css: 'sepia(0.28) contrast(1.08) saturate(0.88) brightness(1.02)' },
+  { id: 'dark', label: 'Dramático', css: 'contrast(1.22) saturate(0.82) brightness(0.92)' },
+  { id: 'bw', label: 'Preto & Branco', css: 'grayscale(1) contrast(1.15)' },
+]
+
+const SPEED_OPTIONS = [0.75, 1.0, 1.15, 1.25, 1.5]
+
+function formatSec(sec) {
+  const s = Math.max(0, Number(sec) || 0)
+  const m = Math.floor(s / 60)
+  const rem = (s % 60).toFixed(1).padStart(4, '0')
+  return `${m}:${rem}`
+}
+
+function getClipLabel(clip) {
+  if (!clip) return ''
+  return (clip.page_template?.header_text || '').trim() || clip.title || clip.id
+}
+
+export default function VideoStudioEditor({ notify }) {
+  const [clips, setClips] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [selectedId, setSelectedId] = useState(null)
+  const [cacheBust, setCacheBust] = useState(Date.now())
+  const [applying, setApplying] = useState(false)
+
+  // Controles do player e corte
+  const videoRef = useRef(null)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [videoDuration, setVideoDuration] = useState(10)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [previewRangeActive, setPreviewRangeActive] = useState(false)
+
+  // Parâmetros de edição
+  const [trimStart, setTrimStart] = useState(0)
+  const [trimEnd, setTrimEnd] = useState(10)
+  const [speed, setSpeed] = useState(1.0)
+  const [colorPreset, setColorPreset] = useState('none')
+  const [brightness, setBrightness] = useState(0)
+  const [contrast, setContrast] = useState(1.0)
+  const [saturation, setSaturation] = useState(1.0)
+  const [flipH, setFlipH] = useState(false)
+  const [volume, setVolume] = useState(1.0)
+  const [fadeIn, setFadeIn] = useState(0)
+  const [fadeOut, setFadeOut] = useState(0)
+
+  // Música de fundo livre & Narração Voz IA
+  const [audioTracks, setAudioTracks] = useState([])
+  const [bgMusicFile, setBgMusicFile] = useState('')
+  const [bgMusicVol, setBgMusicVol] = useState(0.35)
+  const [replaceOrigAudio, setReplaceOrigAudio] = useState(false)
+  const [uploadingAudio, setUploadingAudio] = useState(false)
+
+  const [ttsVoices, setTtsVoices] = useState([])
+  const [narrationText, setNarrationText] = useState('')
+  const [narrationVoice, setNarrationVoice] = useState('pt-BR-AntonioNeural')
+  const [narrationRate, setNarrationRate] = useState('+0%')
+  const [narrationVol, setNarrationVol] = useState(1.15)
+  const [narrationSyncSubs, setNarrationSyncSubs] = useState(true)
+  const [previewingTts, setPreviewingTts] = useState(false)
+  const [ttsPreviewUrl, setTtsPreviewUrl] = useState(null)
+
+  // Card da página e enquadramento
+  const [useTemplate, setUseTemplate] = useState(true)
+  const [headerText, setHeaderText] = useState('')
+  const [textAlign, setTextAlign] = useState('center')
+  const [fontSize, setFontSize] = useState(56)
+  const [trimTopPct, setTrimTopPct] = useState(0)
+  const [trimBottomPct, setTrimBottomPct] = useState(0)
+  const [subtitleEnabled, setSubtitleEnabled] = useState(false)
+  const [transcribingSubs, setTranscribingSubs] = useState(false)
+  const [transcribeLang, setTranscribeLang] = useState('auto')
+
+  const loadClips = async (keepSelectedId = null) => {
+    setLoading(true)
+    try {
+      const res = await api.listClips()
+      const list = res.clips || []
+      setClips(list)
+      const desired =
+        keepSelectedId && list.some((c) => c.id === keepSelectedId)
+          ? keepSelectedId
+          : selectedId && list.some((c) => c.id === selectedId)
+          ? selectedId
+          : list[0]?.id || null
+      if (desired) {
+        const chosen = list.find((c) => c.id === desired)
+        setSelectedId(desired)
+        if (chosen) hydrateFromClip(chosen)
+      }
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const hydrateFromClip = (clip) => {
+    const dur = Math.max(0.5, Number(clip.orig_duration || clip.duration || 10))
+    const ed = clip.studio_edits || {}
+    setVideoDuration(dur)
+    setTrimStart(Number(ed.trim_start ?? 0))
+    setTrimEnd(Number(ed.trim_end ?? dur))
+    setSpeed(Number(ed.speed ?? 1.0))
+    setColorPreset(ed.color_preset || 'none')
+    setBrightness(Number(ed.brightness ?? 0))
+    setContrast(Number(ed.contrast ?? 1.0))
+    setSaturation(Number(ed.saturation ?? 1.0))
+    setFlipH(Boolean(ed.flip_horizontal))
+    setVolume(Number(ed.volume ?? 1.0))
+    setFadeIn(Number(ed.fade_in ?? 0))
+    setFadeOut(Number(ed.fade_out ?? 0))
+    setBgMusicFile(ed.bg_music_filename || '')
+    setBgMusicVol(Number(ed.bg_music_volume ?? 0.35))
+    setReplaceOrigAudio(Boolean(ed.replace_original_audio))
+    setNarrationText(ed.narration_text || '')
+    setNarrationVoice(ed.narration_voice || 'pt-BR-AntonioNeural')
+    setNarrationRate(ed.narration_rate || '+0%')
+    setNarrationVol(Number(ed.narration_volume ?? 1.15))
+    setNarrationSyncSubs(ed.narration_sync_subtitles !== undefined ? Boolean(ed.narration_sync_subtitles) : true)
+    setTtsPreviewUrl(null)
+
+    setUseTemplate(Boolean(clip.page_template))
+    setHeaderText(clip.page_template?.header_text || '')
+    setTextAlign(clip.page_template?.text_align || 'center')
+    setFontSize(Number(clip.page_template?.font_size || 56))
+    setTrimTopPct(Number(ed.trim_top_pct ?? 0))
+    setTrimBottomPct(Number(ed.trim_bottom_pct ?? 0))
+    setSubtitleEnabled(Boolean(clip.studio?.subtitle_enabled))
+    setCurrentTime(0)
+    setPreviewRangeActive(false)
+  }
+
+  useEffect(() => {
+    loadClips()
+    api.listAudioTracks().then((r) => setAudioTracks(r.tracks || [])).catch(() => {})
+    api.listTtsVoices().then((r) => setTtsVoices(r.voices || [])).catch(() => {})
+  }, [])
+
+  const handleUploadAudio = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setUploadingAudio(true)
+    try {
+      const res = await api.uploadAudioTrack(file)
+      setAudioTracks(res.tracks || [])
+      if (res.filename) setBgMusicFile(res.filename)
+      notify(`Trilha "${res.filename}" adicionada ao Estúdio!`)
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setUploadingAudio(false)
+    }
+  }
+
+  const handleDeleteAudio = async (fname) => {
+    try {
+      const res = await api.deleteAudioTrack(fname)
+      setAudioTracks(res.tracks || [])
+      if (bgMusicFile === fname) setBgMusicFile('')
+      notify('Trilha removida.')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  const handlePreviewTts = async () => {
+    if (!narrationText.trim()) {
+      notify('Digite o texto da narração primeiro.', 'error')
+      return
+    }
+    setPreviewingTts(true)
+    try {
+      const res = await api.previewTts({
+        text: narrationText.trim(),
+        voice: narrationVoice,
+        rate: narrationRate,
+      })
+      setTtsPreviewUrl(res.audio_url)
+      notify('Prévia da Voz IA pronta!')
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setPreviewingTts(false)
+    }
+  }
+
+  const selectedClip = useMemo(
+    () => clips.find((c) => c.id === selectedId) || null,
+    [clips, selectedId]
+  )
+
+  const selectClip = (clip) => {
+    setSelectedId(clip.id)
+    hydrateFromClip(clip)
+  }
+
+  // Sincroniza velocidade e volume ao vivo no player HTML5 para pré-visualização instantânea
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+    try {
+      el.playbackRate = speed
+      el.volume = Math.min(1, Math.max(0, volume))
+      el.muted = volume === 0
+    } catch {
+      // ignora se navegador bloquear antes de interação
+    }
+  }, [speed, volume, selectedId])
+
+  const liveCssFilter = useMemo(() => {
+    const presetObj = COLOR_PRESETS.find((p) => p.id === colorPreset)
+    const parts = []
+    if (presetObj?.css) parts.push(presetObj.css)
+    if (Math.abs(brightness) > 0.005) parts.push(`brightness(${(1 + brightness).toFixed(2)})`)
+    if (Math.abs(contrast - 1.0) > 0.01) parts.push(`contrast(${contrast.toFixed(2)})`)
+    if (Math.abs(saturation - 1.0) > 0.01) parts.push(`saturate(${saturation.toFixed(2)})`)
+    return parts.join(' ') || 'none'
+  }, [colorPreset, brightness, contrast, saturation])
+
+  const handleTimeUpdate = () => {
+    const el = videoRef.current
+    if (!el) return
+    setCurrentTime(el.currentTime)
+    if (previewRangeActive && el.currentTime >= trimEnd) {
+      el.pause()
+      setIsPlaying(false)
+      setPreviewRangeActive(false)
+    }
+  }
+
+  const handleLoadedMetadata = () => {
+    const el = videoRef.current
+    if (!el || !el.duration || Number.isNaN(el.duration)) return
+    const d = Number(el.duration.toFixed(2))
+    if (!selectedClip?.studio_edits?.trim_end) {
+      setVideoDuration(d)
+      setTrimEnd(d)
+    } else if (d > videoDuration) {
+      setVideoDuration(d)
+    }
+  }
+
+  const handlePlayCut = () => {
+    const el = videoRef.current
+    if (!el) return
+    el.currentTime = Math.max(0, trimStart)
+    setPreviewRangeActive(true)
+    el.play().catch(() => {})
+    setIsPlaying(true)
+  }
+
+  const togglePlay = () => {
+    const el = videoRef.current
+    if (!el) return
+    setPreviewRangeActive(false)
+    if (el.paused) {
+      el.play().catch(() => {})
+      setIsPlaying(true)
+    } else {
+      el.pause()
+      setIsPlaying(false)
+    }
+  }
+
+  const markStartHere = () => {
+    const t = Number(currentTime.toFixed(2))
+    const clamped = Math.max(0, Math.min(trimEnd - 0.5, t))
+    setTrimStart(clamped)
+    notify(`Início marcado em ${formatSec(clamped)}`)
+  }
+
+  const markEndHere = () => {
+    const t = Number(currentTime.toFixed(2))
+    const clamped = Math.min(videoDuration, Math.max(trimStart + 0.5, t))
+    setTrimEnd(clamped)
+    notify(`Fim marcado em ${formatSec(clamped)}`)
+  }
+
+  const resetEdits = () => {
+    const maxD = Number(selectedClip?.orig_duration || videoDuration || 10)
+    setTrimStart(0)
+    setTrimEnd(maxD)
+    setSpeed(1.0)
+    setColorPreset('none')
+    setBrightness(0)
+    setContrast(1.0)
+    setSaturation(1.0)
+    setFlipH(false)
+    setVolume(1.0)
+    setFadeIn(0)
+    setFadeOut(0)
+    setBgMusicFile('')
+    setBgMusicVol(0.35)
+    setReplaceOrigAudio(false)
+    setNarrationText('')
+    setTtsPreviewUrl(null)
+    setTrimTopPct(0)
+    setTrimBottomPct(0)
+    notify('Ajustes restaurados para o padrão original.')
+  }
+
+  const handleApplyEdit = async (saveAsCopy) => {
+    if (!selectedClip) return
+    setApplying(true)
+    try {
+      const res = await api.studioEditClip(selectedClip.id, {
+        trim_start: Number(trimStart),
+        trim_end: Number(trimEnd),
+        speed: Number(speed),
+        color_preset: colorPreset,
+        brightness: Number(brightness),
+        contrast: Number(contrast),
+        saturation: Number(saturation),
+        flip_horizontal: flipH,
+        volume: Number(volume),
+        fade_in: Number(fadeIn),
+        fade_out: Number(fadeOut),
+        bg_music_filename: bgMusicFile || null,
+        bg_music_volume: Number(bgMusicVol),
+        replace_original_audio: replaceOrigAudio,
+        narration_text: narrationText,
+        narration_voice: narrationVoice,
+        narration_rate: narrationRate,
+        narration_volume: Number(narrationVol),
+        narration_sync_subtitles: Boolean(narrationText.trim() && narrationSyncSubs),
+        apply_page_template: useTemplate,
+        header_text: headerText,
+        text_align: textAlign,
+        font_size: Number(fontSize),
+        trim_top_pct: Number(trimTopPct),
+        trim_bottom_pct: Number(trimBottomPct),
+        subtitle_enabled: subtitleEnabled,
+        save_as_copy: saveAsCopy,
+      })
+      const newClip = res.clip
+      setCacheBust(Date.now())
+      await loadClips(newClip.id)
+      notify(
+        saveAsCopy
+          ? 'Nova cópia editada salva na Biblioteca!'
+          : 'Edições aplicadas e vídeo renderizado com sucesso!'
+      )
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  const resultingDuration = Math.max(0.5, (trimEnd - trimStart) / Math.max(0.5, speed))
+  const startPct = Math.min(100, (trimStart / Math.max(0.5, videoDuration)) * 100)
+  const endPct = Math.min(100, (trimEnd / Math.max(0.5, videoDuration)) * 100)
+  const curPct = Math.min(100, (currentTime / Math.max(0.5, videoDuration)) * 100)
+
+  if (loading && clips.length === 0) {
+    return (
+      <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 py-16 text-center text-sm text-zinc-400">
+        <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-violet-400" />
+        Carregando vídeos da Biblioteca...
+      </div>
+    )
+  }
+
+  if (clips.length === 0) {
+    return (
+      <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 py-16 text-center space-y-2">
+        <Film className="w-8 h-8 text-zinc-600 mx-auto" />
+        <p className="text-zinc-200 font-medium text-sm">Nenhum vídeo na Biblioteca para editar ainda</p>
+        <p className="text-xs text-zinc-500">
+          Adapte ou gere um vídeo em <strong>1. Radar Viral</strong> ou <strong>2. Criar Vídeo</strong> e volte aqui para cortar e editar.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Faixa de seleção rápida de vídeos da Biblioteca */}
+      <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+            <Film className="w-4 h-4 text-violet-400" />
+            Escolha o vídeo da Biblioteca que deseja editar ({clips.length})
+          </div>
+          <button
+            type="button"
+            onClick={() => loadClips(selectedId)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300 cursor-pointer"
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </button>
+        </div>
+        <div className="flex gap-2.5 overflow-x-auto pb-1">
+          {clips.map((c) => {
+            const active = c.id === selectedId
+            const label = getClipLabel(c)
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => selectClip(c)}
+                className={`flex items-center gap-2.5 p-2 rounded-xl border text-left shrink-0 w-60 cursor-pointer transition-all ${
+                  active
+                    ? 'bg-violet-600/20 border-violet-500 ring-1 ring-violet-500/40'
+                    : 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-700'
+                }`}
+              >
+                <div className="w-10 h-16 rounded-lg overflow-hidden bg-black border border-zinc-800 shrink-0">
+                  {c.thumb_url ? (
+                    <img
+                      src={`${c.thumb_url}?t=${cacheBust}`}
+                      alt={label}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                      <Film className="w-4 h-4" />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-zinc-100 line-clamp-2 leading-snug">
+                    {label}
+                  </div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">{c.duration}s</div>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Área principal do Editor: Player + Timeline (esquerda) | Ferramentas (direita) */}
+      {selectedClip && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* Esquerda: Player com preview CSS ao vivo + Timeline de Corte */}
+          <div className="xl:col-span-5 rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-4">
+            <div className="relative rounded-xl overflow-hidden bg-black border border-zinc-800 aspect-[9/16] max-h-[460px] mx-auto flex items-center justify-center">
+              <video
+                ref={videoRef}
+                key={`${selectedClip.id}_${cacheBust}`}
+                src={`${selectedClip.video_url}?t=${cacheBust}`}
+                poster={selectedClip.thumb_url ? `${selectedClip.thumb_url}?t=${cacheBust}` : undefined}
+                onTimeUpdate={handleTimeUpdate}
+                onLoadedMetadata={handleLoadedMetadata}
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                controls
+                style={{
+                  filter: liveCssFilter,
+                  transform: flipH ? 'scaleX(-1)' : 'none',
+                }}
+                className="w-full h-full object-contain transition-all"
+              />
+              {(colorPreset !== 'none' || flipH || speed !== 1.0) && (
+                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/75 border border-violet-500/40 text-[10px] font-semibold text-violet-200 pointer-events-none">
+                  Preview ao vivo · {speed}x {flipH ? '· Espelhado' : ''}
+                </div>
+              )}
+            </div>
+
+            {/* Timeline visual de corte Início / Fim */}
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3.5 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
+                  <Scissors className="w-3.5 h-3.5 text-violet-400" />
+                  Corte do Vídeo (Início e Fim)
+                </span>
+                <span className="font-mono text-[11px] text-violet-300">
+                  Final: {formatSec(resultingDuration)}
+                </span>
+              </div>
+
+              {/* Barra visual do trecho selecionado */}
+              <div className="relative h-3 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  style={{ left: `${startPct}%`, width: `${Math.max(1, endPct - startPct)}%` }}
+                  className="absolute top-0 bottom-0 bg-gradient-to-r from-violet-600 to-fuchsia-500 rounded-full"
+                />
+                <div
+                  style={{ left: `${curPct}%` }}
+                  className="absolute top-0 bottom-0 w-0.5 bg-white shadow"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Início: <strong className="text-zinc-200">{formatSec(trimStart)}</strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0.5, videoDuration - 0.5)}
+                    step={0.1}
+                    value={trimStart}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      setTrimStart(Math.min(v, trimEnd - 0.5))
+                      if (videoRef.current) videoRef.current.currentTime = v
+                    }}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Fim: <strong className="text-zinc-200">{formatSec(trimEnd)}</strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={videoDuration}
+                    step={0.1}
+                    value={trimEnd}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      setTrimEnd(Math.max(v, trimStart + 0.5))
+                      if (videoRef.current) videoRef.current.currentTime = v
+                    }}
+                    className="w-full accent-fuchsia-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium cursor-pointer"
+                >
+                  {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  {isPlaying ? 'Pausar' : 'Play'}
+                </button>
+                <button
+                  type="button"
+                  onClick={markStartHere}
+                  className="px-2.5 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-[11px] font-semibold cursor-pointer"
+                >
+                  [ Marcar Início ({formatSec(currentTime)})
+                </button>
+                <button
+                  type="button"
+                  onClick={markEndHere}
+                  className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-semibold cursor-pointer"
+                >
+                  Marcar Fim ({formatSec(currentTime)}) ]
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePlayCut}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold cursor-pointer ml-auto"
+                >
+                  <Play className="w-3 h-3" />
+                  Testar Corte
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Direita: Controles simples e úteis de edição */}
+          <div className="xl:col-span-7 space-y-4">
+            {/* 1. Velocidade, Espelhamento, Fade e Volume */}
+            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-4">
+              <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
+                <Gauge className="w-4 h-4 text-violet-400" />
+                Ritmo, Áudio e Transições
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1.5">Velocidade do vídeo</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SPEED_OPTIONS.map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => setSpeed(sp)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                          Math.abs(speed - sp) < 0.01
+                            ? 'bg-violet-600 border-violet-400 text-white'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {sp}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs text-zinc-400 flex items-center gap-1.5">
+                      {volume === 0 ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+                      Volume ({Math.round(volume * 100)}%)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setVolume(volume === 0 ? 1.0 : 0)}
+                      className="text-[11px] text-zinc-400 hover:text-zinc-200 underline cursor-pointer"
+                    >
+                      {volume === 0 ? 'Reativar som' : 'Deixar mudo'}
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={volume}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    className="w-full accent-emerald-500 mt-1"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setFlipH(!flipH)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    flipH
+                      ? 'bg-violet-600/20 border-violet-500 text-violet-200'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                  Espelhar vídeo {flipH ? '(Ativo)' : ''}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFadeIn(fadeIn > 0 ? 0 : 0.6)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    fadeIn > 0
+                      ? 'bg-sky-600/20 border-sky-500 text-sky-200'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Fade In suave {fadeIn > 0 ? `(${fadeIn}s)` : ''}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFadeOut(fadeOut > 0 ? 0 : 0.6)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    fadeOut > 0
+                      ? 'bg-sky-600/20 border-sky-500 text-sky-200'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Fade Out suave {fadeOut > 0 ? `(${fadeOut}s)` : ''}
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Filtros Visuais e Cor */}
+            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3.5">
+              <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
+                <Sun className="w-4 h-4 text-amber-400" />
+                Visual e Filtros de Cor
+              </h3>
+
+              <div className="flex flex-wrap gap-1.5">
+                {COLOR_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setColorPreset(p.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      colorPreset === p.id
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Brilho ({brightness >= 0 ? `+${Math.round(brightness * 100)}` : Math.round(brightness * 100)}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={-0.25}
+                    max={0.25}
+                    step={0.02}
+                    value={brightness}
+                    onChange={(e) => setBrightness(Number(e.target.value))}
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Contraste ({Math.round(contrast * 100)}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.5}
+                    step={0.05}
+                    value={contrast}
+                    onChange={(e) => setContrast(Number(e.target.value))}
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Saturação ({Math.round(saturation * 100)}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1.8}
+                    step={0.05}
+                    value={saturation}
+                    onChange={(e) => setSaturation(Number(e.target.value))}
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Música de Fundo Livre (Sem Copyright) */}
+            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
+                  <Music className="w-4 h-4 text-emerald-400" />
+                  Música de Fundo Livre (Sem Copyright)
+                </h3>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer">
+                  {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  {uploadingAudio ? 'Enviando...' : 'Subir MP3 / WAV'}
+                  <input
+                    type="file"
+                    accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
+                    onChange={handleUploadAudio}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                <div className="sm:col-span-7 flex items-center gap-1.5">
+                  <select
+                    value={bgMusicFile}
+                    onChange={(e) => setBgMusicFile(e.target.value)}
+                    className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+                  >
+                    <option value="">Sem música extra (manter original)</option>
+                    {audioTracks.map((t) => (
+                      <option key={t.filename} value={t.filename}>
+                        {t.filename} ({t.size_kb} KB)
+                      </option>
+                    ))}
+                  </select>
+                  {bgMusicFile && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAudio(bgMusicFile)}
+                      title="Excluir esta trilha do Estúdio"
+                      className="p-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 text-red-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Volume da trilha ({Math.round(bgMusicVol * 100)}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1.4}
+                    step={0.05}
+                    value={bgMusicVol}
+                    onChange={(e) => setBgMusicVol(Number(e.target.value))}
+                    className="w-full accent-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={replaceOrigAudio}
+                  onChange={(e) => setReplaceOrigAudio(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                Substituir completamente o áudio original do vídeo (ideal para remover música com direitos autorais!)
+              </label>
+            </div>
+
+            {/* 4. Gerador de Narração (Voz IA Neural Gratuita) */}
+            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
+                  <Mic className="w-4 h-4 text-fuchsia-400" />
+                  Narração por Voz IA (Grátis + Legenda Sincronizada)
+                </h3>
+                <button
+                  type="button"
+                  onClick={handlePreviewTts}
+                  disabled={previewingTts || !narrationText.trim()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/30 disabled:opacity-40 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-semibold cursor-pointer"
+                >
+                  {previewingTts ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                  Ouvir Prévia da Voz
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <select
+                  value={narrationVoice}
+                  onChange={(e) => setNarrationVoice(e.target.value)}
+                  className="sm:col-span-6 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+                >
+                  {(ttsVoices.length > 0
+                    ? ttsVoices
+                    : [
+                        { id: 'pt-BR-AntonioNeural', label: 'Antônio (PT-BR · Masculina)' },
+                        { id: 'pt-BR-FranciscaNeural', label: 'Francisca (PT-BR · Feminina)' },
+                      ]
+                  ).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={narrationRate}
+                  onChange={(e) => setNarrationRate(e.target.value)}
+                  className="sm:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100"
+                >
+                  <option value="-10%">Mais devagar (-10%)</option>
+                  <option value="+0%">Ritmo normal</option>
+                  <option value="+10%">Dinâmico (+10%)</option>
+                  <option value="+20%">Rápido (+20%)</option>
+                </select>
+                <div className="sm:col-span-3 flex flex-col justify-center">
+                  <label className="text-[10px] text-zinc-400">Vol. Voz ({Math.round(narrationVol * 100)}%)</label>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1.8}
+                    step={0.05}
+                    value={narrationVol}
+                    onChange={(e) => setNarrationVol(Number(e.target.value))}
+                    className="w-full accent-fuchsia-500"
+                  />
+                </div>
+              </div>
+
+              <textarea
+                rows={3}
+                value={narrationText}
+                onChange={(e) => setNarrationText(e.target.value)}
+                placeholder="Digite o roteiro, passo a passo da receita ou curiosidade para a Voz IA narrar por cima do vídeo (deixe vazio se não quiser narração)..."
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-fuchsia-500"
+              />
+
+              {ttsPreviewUrl && (
+                <audio controls src={ttsPreviewUrl} className="w-full h-9" />
+              )}
+
+              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={narrationSyncSubs}
+                  onChange={(e) => setNarrationSyncSubs(e.target.checked)}
+                  className="accent-fuchsia-500"
+                />
+                Gerar e queimar legendas sincronizadas palavra por palavra a partir desta narração
+              </label>
+            </div>
+
+            {/* 5. Texto do Card & Enquadramento */}
+            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
+                  <LayoutTemplate className="w-4 h-4 text-violet-400" />
+                  Card da Página & Enquadramento
+                </h3>
+                <div className="flex items-center gap-3 text-xs">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={useTemplate}
+                      onChange={(e) => setUseTemplate(e.target.checked)}
+                      className="accent-violet-500"
+                    />
+                    Template da Página
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={subtitleEnabled}
+                      onChange={(e) => setSubtitleEnabled(e.target.checked)}
+                      className="accent-violet-500"
+                    />
+                    Legendas Faladas
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5">
+                <div className="text-[11px] text-zinc-300 flex items-center gap-1.5">
+                  <Mic className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                  <span>
+                    {(selectedClip?.segments?.length || 0) > 0
+                      ? `${selectedClip.segments.length} fala(s) transcrita(s) prontas para legendar`
+                      : 'Sem transcrição ainda — ao marcar "Legendas Faladas" ou clicar ao lado, o Whisper lê o áudio agora!'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={transcribeLang}
+                    onChange={(e) => setTranscribeLang(e.target.value)}
+                    disabled={transcribingSubs || applying}
+                    className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="pt">PT-BR</option>
+                    <option value="en">EN</option>
+                    <option value="es">ES</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={transcribingSubs || applying || !selectedClip}
+                    onClick={async () => {
+                      if (!selectedClip) return
+                      setTranscribingSubs(true)
+                      try {
+                        const res = await api.transcribeClip(selectedClip.id, {
+                          language: transcribeLang === 'auto' ? null : transcribeLang,
+                          burn_subtitles: true,
+                        })
+                        setSubtitleEnabled(true)
+                        await loadClips(selectedClip.id)
+                        notify(`${res.count || 0} fala(s) lidas do áudio e legendas queimadas no vídeo!`)
+                      } catch (err) {
+                        notify(err.message, 'error')
+                      } finally {
+                        setTranscribingSubs(false)
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-600/25 hover:bg-violet-600/35 border border-violet-500/50 text-violet-100 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    {transcribingSubs ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                    {transcribingSubs ? 'Lendo áudio...' : 'Ler Áudio & Queimar Legendas'}
+                  </button>
+                </div>
+              </div>
+
+              {useTemplate && (
+                <>
+                  <textarea
+                    rows={2}
+                    value={headerText}
+                    onChange={(e) => setHeaderText(e.target.value)}
+                    placeholder="Texto / headline acima do vídeo no card 9:16..."
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-zinc-400 mb-1">Alinhamento</label>
+                      <select
+                        value={textAlign}
+                        onChange={(e) => setTextAlign(e.target.value)}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
+                      >
+                        <option value="center">Centralizado</option>
+                        <option value="left">Esquerda</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-zinc-400 mb-1">
+                        Tamanho da fonte ({fontSize}px)
+                      </label>
+                      <input
+                        type="range"
+                        min={42}
+                        max={72}
+                        step={2}
+                        value={fontSize}
+                        onChange={(e) => setFontSize(Number(e.target.value))}
+                        className="w-full accent-violet-500 mt-1"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Corte extra no topo ({trimTopPct}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={40}
+                    step={2}
+                    value={trimTopPct}
+                    onChange={(e) => setTrimTopPct(Number(e.target.value))}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Corte extra na base ({trimBottomPct}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={40}
+                    step={2}
+                    value={trimBottomPct}
+                    onChange={(e) => setTrimBottomPct(Number(e.target.value))}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Barra de ações finais */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={resetEdits}
+                  disabled={applying}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restaurar Original
+                </button>
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/90">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Metadados removidos automaticamente
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleApplyEdit(true)}
+                  disabled={applying}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold cursor-pointer"
+                >
+                  {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CopyPlus className="w-4 h-4" />}
+                  Salvar como Nova Cópia
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyEdit(false)}
+                  disabled={applying}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer shadow-lg shadow-violet-600/20"
+                >
+                  {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  {applying ? 'Renderizando edição...' : 'Aplicar neste Vídeo'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
