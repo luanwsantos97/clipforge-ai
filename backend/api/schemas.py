@@ -54,8 +54,11 @@ class RadarSearchRequest(BaseModel):
         default="all",
         description="all | youtube | dailymotion | odysee | vimeo | bilibili | archive | tiktok | pexels | pixabay | twitch | monitored",
     )
+    orientation: str = Field(default="9:16", description="9:16 (Vertical Reels/Shorts) | 16:9 (Horizontal) | all")
+    sort_by: str = Field(default="views", description="views (Mais Vistos) | viral_score (Melhor Nota) | balanced")
+    strict_niche: bool = Field(default=True, description="Filtra rigorosamente vídeos fora do nicho selecionado")
     limit: int = Field(default=40, ge=1, le=80)
-    max_duration: int = Field(default=90, ge=0, le=600)
+    max_duration: int = Field(default=90, ge=0, le=1800)
     period: str = Field(default="week", description="day | week | month | trending")
     respect_cooldown: bool = Field(default=True)
     safe_copyright_only: bool = Field(default=False, description="Filtra apenas Creative Commons, Pexels, Pixabay e Domínio Público")

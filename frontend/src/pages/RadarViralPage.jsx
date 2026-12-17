@@ -18,6 +18,12 @@ import {
   ShieldCheck,
   Shuffle,
   RotateCcw,
+  Smartphone,
+  Monitor,
+  LayoutGrid,
+  ArrowDownWideNarrow,
+  Target,
+  Eye,
 } from 'lucide-react'
 import { api } from '../api/client'
 
@@ -72,7 +78,14 @@ export default function RadarViralPage({
   const [savedInit] = useState(() => loadSavedRadarState())
   const [subTab, setSubTab] = useState(savedInit.subTab || 'discover') // discover | monitored | batch_links
   const [niches, setNiches] = useState([])
-  const [selectedNiche, setSelectedNiche] = useState(savedInit.selectedNiche || 'memes')
+  const [nicheCategories, setNicheCategories] = useState([])
+  const [activeCategory, setActiveCategory] = useState(savedInit.activeCategory || 'Todos')
+  const [selectedNiche, setSelectedNiche] = useState(savedInit.selectedNiche || 'religiao')
+  const [orientation, setOrientation] = useState(savedInit.orientation || '9:16') // 9:16 | 16:9 | all
+  const [sortBy, setSortBy] = useState(savedInit.sortBy || 'views') // views | viral_score | balanced
+  const [strictNiche, setStrictNiche] = useState(
+    savedInit.strictNiche !== undefined ? Boolean(savedInit.strictNiche) : true
+  )
   const [language, setLanguage] = useState(savedInit.language || activeProfile?.language || 'pt')
   const [query, setQuery] = useState(savedInit.query || '')
   const [source, setSource] = useState(savedInit.source || 'all')
@@ -84,6 +97,7 @@ export default function RadarViralPage({
   const [suggesting, setSuggesting] = useState(false)
   const [aiQueries, setAiQueries] = useState(savedInit.aiQueries || [])
   const [results, setResults] = useState(savedInit.results || [])
+  const [filteredOutCount, setFilteredOutCount] = useState(0)
   const [warnings, setWarnings] = useState(savedInit.warnings || [])
   const [searchPage, setSearchPage] = useState(savedInit.searchPage || 1)
   const [seenIds, setSeenIds] = useState(savedInit.seenIds || [])
@@ -118,7 +132,10 @@ export default function RadarViralPage({
   const [startingBatch, setStartingBatch] = useState(false)
 
   useEffect(() => {
-    api.getRadarNiches().then((res) => setNiches(res.niches || [])).catch(() => {})
+    api.getRadarNiches().then((res) => {
+      setNiches(res.niches || [])
+      setNicheCategories(res.categories || [])
+    }).catch(() => {})
     api.listMonitoredSources().then((res) => setMonitored(res.sources || [])).catch(() => {})
   }, [])
 
@@ -129,7 +146,11 @@ export default function RadarViralPage({
         RADAR_STORAGE_KEY,
         JSON.stringify({
           subTab,
+          activeCategory,
           selectedNiche,
+          orientation,
+          sortBy,
+          strictNiche,
           language,
           query,
           source,
@@ -151,7 +172,11 @@ export default function RadarViralPage({
     }
   }, [
     subTab,
+    activeCategory,
     selectedNiche,
+    orientation,
+    sortBy,
+    strictNiche,
     language,
     query,
     source,
@@ -178,7 +203,11 @@ export default function RadarViralPage({
       const effSource = override.source ?? source
       const effLimit = Number(override.limit ?? limit)
       const effSafe = override.safeCopyrightOnly !== undefined ? override.safeCopyrightOnly : safeCopyrightOnly
-      const key = `${effNiche}|${effQuery.trim().toLowerCase()}|${effLang}|${effSource}|${period}|${effSafe}`
+      const effOrientation = override.orientation ?? orientation
+      const effSortBy = override.sortBy ?? sortBy
+      const effStrict = override.strictNiche !== undefined ? override.strictNiche : strictNiche
+      const effMaxDur = override.maxDuration !== undefined ? Number(override.maxDuration) : Number(maxDuration)
+      const key = `${effNiche}|${effQuery.trim().toLowerCase()}|${effLang}|${effSource}|${period}|${effSafe}|${effOrientation}|${effSortBy}|${effStrict}|${effMaxDur}`
 
       let nextPage = 1
       let excl = []
@@ -195,8 +224,11 @@ export default function RadarViralPage({
         query: effQuery,
         language: effLang,
         source: effSource,
+        orientation: effOrientation,
+        sort_by: effSortBy,
+        strict_niche: effStrict,
         limit: effLimit,
-        max_duration: Number(maxDuration),
+        max_duration: effMaxDur,
         period,
         respect_cooldown: true,
         safe_copyright_only: effSafe,
@@ -205,6 +237,7 @@ export default function RadarViralPage({
       })
       const items = res.items || []
       setResults(items)
+      setFilteredOutCount(Number(res.filtered_out_count || 0))
       setWarnings(res.warnings || [])
       setSearchPage(nextPage)
       setLastSearchKey(key)
@@ -212,13 +245,13 @@ export default function RadarViralPage({
         setSeenIds((prev) => [...new Set([...prev, ...items.map((r) => r.id)])].slice(-300))
       }
       if (items.length === 0) {
-        notify('Nenhum vídeo encontrado com esses filtros. Tente outro termo ou plataforma.', 'error')
+        notify('Nenhum vídeo encontrado com esses filtros. Tente alternar 9:16/16:9 ou outro termo.', 'error')
       } else {
         const freshTxt =
           typeof res.fresh_count === 'number' && excl.length > 0
             ? ` (${res.fresh_count} inéditos nesta rodada #${nextPage})`
             : ''
-        notify(`${items.length} vídeo(s) encontrados${freshTxt}!`)
+        notify(`${items.length} vídeo(s) encontrados em ${effOrientation === 'all' ? 'todos formatos' : effOrientation}${freshTxt}!`)
       }
     } catch (err) {
       notify(err.message, 'error')
@@ -453,27 +486,156 @@ export default function RadarViralPage({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Coluna Esquerda */}
         <div className="xl:col-span-8 space-y-5">
-          {subTab === 'discover' && (
+          {subTab === 'discover' && (() => {
+            const visibleNiches =
+              activeCategory === 'Todos'
+                ? niches
+                : niches.filter((n) => n.category === activeCategory || n.id === selectedNiche)
+
+            const handleSwitchOrientation = (nextOrient) => {
+              setOrientation(nextOrient)
+              let nextDur = maxDuration
+              if (nextOrient === '16:9' && maxDuration > 0 && maxDuration <= 90) {
+                nextDur = 300
+                setMaxDuration(300)
+              } else if (nextOrient === '9:16' && maxDuration >= 300) {
+                nextDur = 90
+                setMaxDuration(90)
+              }
+              if (results.length > 0) {
+                handleSearch({ orientation: nextOrient, maxDuration: nextDur, resetPage: true })
+              }
+            }
+
+            return (
             <>
               <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-5 space-y-4">
-                <div className="flex flex-wrap gap-1.5">
-                  {niches.map((n) => (
+                {/* Barra de Formato (9:16 vs 16:9) + Ordenação + Filtro Preciso */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-zinc-800/80">
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-950 border border-zinc-800">
                     <button
-                      key={n.id}
+                      onClick={() => handleSwitchOrientation('9:16')}
+                      disabled={searching}
+                      title="Prioriza vídeos verticais 9:16 (Reels, Shorts, TikTok)"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        orientation === '9:16'
+                          ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      9:16 Vertical (Reels)
+                    </button>
+                    <button
+                      onClick={() => handleSwitchOrientation('16:9')}
+                      disabled={searching}
+                      title="Prioriza vídeos horizontais 16:9 (YouTube Widescreen, Dailymotion, Vimeo)"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        orientation === '16:9'
+                          ? 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                      16:9 Horizontal
+                    </button>
+                    <button
+                      onClick={() => handleSwitchOrientation('all')}
+                      disabled={searching}
+                      title="Exibe vídeos verticais 9:16 e horizontais 16:9 juntos"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        orientation === 'all'
+                          ? 'bg-zinc-800 text-white'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      Todos
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5">
+                      <ArrowDownWideNarrow className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <select
+                        value={sortBy}
+                        onChange={(e) => {
+                          const nextSort = e.target.value
+                          setSortBy(nextSort)
+                          if (results.length > 0) {
+                            handleSearch({ sortBy: nextSort, resetPage: true })
+                          }
+                        }}
+                        className="bg-transparent text-xs font-semibold text-zinc-100 focus:outline-none cursor-pointer"
+                        title="Como ordenar os vídeos encontrados"
+                      >
+                        <option value="views" className="bg-zinc-900">Mais Vistos (Views)</option>
+                        <option value="viral_score" className="bg-zinc-900">Melhor Nota Viral</option>
+                        <option value="balanced" className="bg-zinc-900">Precisão + Alcance</option>
+                      </select>
+                    </div>
+
+                    <button
                       onClick={() => {
-                        setSelectedNiche(n.id)
-                        setQuery('')
-                        setAiQueries([])
+                        const next = !strictNiche
+                        setStrictNiche(next)
+                        if (results.length > 0) {
+                          handleSearch({ strictNiche: next, resetPage: true })
+                        }
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                        selectedNiche === n.id
-                          ? 'bg-violet-600/20 border-violet-500 text-white'
+                      disabled={searching}
+                      title="Bloqueia vídeos fora do assunto selecionado analisando título e canal com palavras-chave do nicho"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                        strictNiche
+                          ? 'bg-violet-600/20 border-violet-500/60 text-violet-200'
                           : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
-                      {n.label}
+                      <Target className={`w-3.5 h-3.5 ${strictNiche ? 'text-violet-300' : 'text-zinc-500'}`} />
+                      {strictNiche ? 'Filtro Preciso: ON' : 'Filtro Preciso: OFF'}
                     </button>
-                  ))}
+                  </div>
+                </div>
+
+                {/* Categorias de Nicho + Nichos (23 opções organizadas) */}
+                <div className="space-y-2.5">
+                  {nicheCategories.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['Todos', ...nicheCategories].map((cat) => (
+                        <button
+                          key={cat}
+                          onClick={() => setActiveCategory(cat)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                            activeCategory === cat
+                              ? 'bg-zinc-100 text-zinc-950'
+                              : 'bg-zinc-950/70 text-zinc-400 hover:text-zinc-200 border border-zinc-800/80'
+                          }`}
+                        >
+                          {cat === 'Todos' ? `Todos (${niches.length})` : cat}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleNiches.map((n) => (
+                      <button
+                        key={n.id}
+                        onClick={() => {
+                          setSelectedNiche(n.id)
+                          setQuery('')
+                          setAiQueries([])
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          selectedNiche === n.id
+                            ? 'bg-violet-600/25 border-violet-500 text-white shadow-sm'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                        }`}
+                      >
+                        {n.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
@@ -484,7 +646,7 @@ export default function RadarViralPage({
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                      placeholder="Termo opcional..."
+                      placeholder="Termo específico opcional..."
                       className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-10 pr-3 py-2.5 text-sm"
                     />
                   </div>
@@ -506,14 +668,14 @@ export default function RadarViralPage({
                     title="Escolha todas as fontes ativas ou filtre uma plataforma específica"
                   >
                     <option value="all">Todas Ativas</option>
-                    <option value="youtube">YouTube Shorts</option>
+                    <option value="youtube">YouTube ({orientation === '16:9' ? '16:9' : 'Shorts'})</option>
                     <option value="dailymotion">Dailymotion</option>
                     <option value="odysee">Odysee (sem chave)</option>
                     <option value="vimeo">Vimeo (sem chave)</option>
                     <option value="bilibili">Bilibili (sem chave)</option>
                     <option value="archive">Archive.org (Domínio Público)</option>
                     <option value="tiktok">TikTok #hashtags (cooldown)</option>
-                    <option value="pexels">Pexels 9:16 (chave)</option>
+                    <option value="pexels">Pexels (chave)</option>
                     <option value="pixabay">Pixabay (chave)</option>
                     <option value="twitch">Twitch Clips (chave)</option>
                     <option value="monitored">Perfis Monitorados</option>
@@ -526,6 +688,7 @@ export default function RadarViralPage({
                     <option value={20}>20 vídeos</option>
                     <option value={40}>40 vídeos</option>
                     <option value={60}>60 vídeos</option>
+                    <option value={80}>80 vídeos</option>
                   </select>
                   <select
                     value={period}
@@ -541,12 +704,12 @@ export default function RadarViralPage({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => handleSearch()}
+                    onClick={() => handleSearch({ resetPage: true })}
                     disabled={searching}
                     className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer"
                   >
                     {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                    {searching ? 'Buscando em paralelo...' : `Buscar até ${limit} Vídeos`}
+                    {searching ? 'Buscando melhores vídeos...' : `Buscar até ${limit} Vídeos`}
                   </button>
                   {results.length > 0 && (
                     <button
@@ -602,10 +765,13 @@ export default function RadarViralPage({
                     value={maxDuration}
                     onChange={(e) => setMaxDuration(Number(e.target.value))}
                     className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs ml-auto"
+                    title="Duração máxima de cada vídeo"
                   >
                     <option value={60}>Até 60s</option>
                     <option value={90}>Até 90s</option>
                     <option value={180}>Até 3 min</option>
+                    <option value={300}>Até 5 min</option>
+                    <option value={600}>Até 10 min</option>
                     <option value={0}>Qualquer duração</option>
                   </select>
                 </div>
@@ -617,7 +783,7 @@ export default function RadarViralPage({
                         key={q}
                         onClick={() => {
                           setQuery(q)
-                          handleSearch({ query: q })
+                          handleSearch({ query: q, resetPage: true })
                         }}
                         className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-200 text-[11px] cursor-pointer"
                       >
@@ -639,9 +805,25 @@ export default function RadarViralPage({
               {results.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-zinc-400">
-                      Exibindo <strong className="text-white">{results.length}</strong> vídeo(s) ranqueados por potencial viral
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2 text-zinc-400">
+                      <span>
+                        Exibindo <strong className="text-white">{results.length}</strong> vídeo(s) ·{' '}
+                        <strong className="text-violet-300">
+                          {orientation === '9:16' ? '9:16 Vertical' : orientation === '16:9' ? '16:9 Horizontal' : 'Todos formatos'}
+                        </strong>{' '}
+                        ·{' '}
+                        {sortBy === 'views'
+                          ? 'Mais Vistos Primeiro'
+                          : sortBy === 'viral_score'
+                          ? 'Melhor Nota Viral'
+                          : 'Precisão + Alcance'}
+                      </span>
+                      {strictNiche && filteredOutCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-violet-950/70 border border-violet-500/30 text-[10px] text-violet-300">
+                          🎯 {filteredOutCount} fora do nicho removidos
+                        </span>
+                      )}
+                    </div>
                     <div className="flex gap-1.5">
                       <button
                         onClick={() => selectTopN(5)}
@@ -669,6 +851,7 @@ export default function RadarViralPage({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {results.map((item) => {
                       const checked = selectedUrls.includes(item.url)
+                      const itemOrient = item.orientation || '9:16'
                       return (
                         <div
                           key={item.id}
@@ -701,13 +884,24 @@ export default function RadarViralPage({
                             >
                               <Check className="w-4 h-4" />
                             </div>
-                            <span
-                              className={`absolute bottom-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                PLATFORM_BADGES[item.platform] || 'bg-zinc-800 text-white'
-                              }`}
-                            >
-                              {item.platform}
-                            </span>
+                            <div className="absolute bottom-2 left-2 flex items-center gap-1">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  PLATFORM_BADGES[item.platform] || 'bg-zinc-800 text-white'
+                                }`}
+                              >
+                                {item.platform}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  itemOrient === '9:16'
+                                    ? 'bg-violet-600/90 text-white'
+                                    : 'bg-sky-600/90 text-white'
+                                }`}
+                              >
+                                {itemOrient}
+                              </span>
+                            </div>
                             {item.license_label && (
                               <span className="absolute top-2.5 left-10 px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/60 text-[10px] font-bold text-emerald-300">
                                 ✓ {item.license_label}
@@ -727,20 +921,24 @@ export default function RadarViralPage({
                             <div className="text-xs font-semibold text-zinc-100 line-clamp-2">
                               {item.title}
                             </div>
-                            <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                              <span className="truncate">
-                                {item.channel} · {formatViews(item.views)} views
-                              </span>
-                              <a
-                                href={item.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="p-1 hover:text-white"
-                                title="Abrir original"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                              <span className="truncate">{item.channel}</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-800/90 text-zinc-200 font-semibold">
+                                  <Eye className="w-3 h-3 text-violet-400" />
+                                  {formatViews(item.views)}
+                                </span>
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="p-1 hover:text-white"
+                                  title="Abrir original"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -750,7 +948,8 @@ export default function RadarViralPage({
                 </div>
               )}
             </>
-          )}
+            )
+          })()}
 
           {subTab === 'monitored' && (
             <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-5 space-y-4">

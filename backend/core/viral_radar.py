@@ -1,10 +1,12 @@
 """Motor de descoberta multi-plataforma de vídeos virais por nicho:
-- YouTube Shorts nativo (#hashtag/shorts em paralelo + busca <4m)
-- Dailymotion PT-BR (API pública oficial)
-- Perfis & Canais Monitorados (TikTok @perfis, YouTube @canais/shorts, páginas públicas com proteção de cooldown)
+- Alternância real entre 9:16 (Vertical · Reels/Shorts) e 16:9 (Horizontal · Widescreen)
+- 23 nichos categorizados (incluindo Religião Cristã · Fé & Bíblia) com filtro semântico rigoroso
+- Ordenação determinística por Mais Vistos (Views) ou Melhor Pontuação Viral
+- YouTube Shorts/Landscape, Dailymotion, Odysee, Vimeo, Bilibili, Pexels, Pixabay, Twitch, TikTok, Archive e Perfis Monitorados
 """
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import random
@@ -20,49 +22,177 @@ import httpx
 from backend.core.config import CACHE_DIR, load_settings, update_section
 from backend.core.llm_providers import generate_json
 
+NICHE_CATEGORIES: list[str] = [
+    "Fé & Reflexão",
+    "Estilo de Vida",
+    "Conhecimento & Finanças",
+    "Entretenimento",
+    "Esportes & Motores",
+]
+
 NICHES: dict[str, dict[str, Any]] = {
-    "viagens": {
-        "label": "Viagens & Paisagens Paradisíacas",
-        "hashtags": ["paisagensparadisiacas", "lugaresincriveis", "praiasparadisiacas", "paraiso", "viagens", "naturezaperfeita"],
+    # ── FÉ & REFLEXÃO ──────────────────────────────────────────────────────────
+    "religiao": {
+        "label": "Religião Cristã · Fé & Bíblia",
+        "category": "Fé & Reflexão",
+        "hashtags": ["jesus", "biblia", "evangelho", "oracao", "versiculo", "palavradedeus"],
         "hashtags_by_lang": {
             "pt": [
-                "paisagensparadisiacas",
-                "lugaresparadisiacos",
-                "praiasparadisiacas",
-                "lugaresincriveis",
-                "paraisosdobrasil",
-                "maldivas",
-                "fernandodenoronha",
-                "lencoismaranhenses",
-                "naturezasurreal",
-                "cachoeiras",
-                "destinosdossonhos",
-                "viagensincriveis",
+                "palavradedeus",
+                "versiculododia",
+                "oracaododia",
+                "pregacao",
+                "reflexaocrista",
+                "evangelho",
+                "biblia",
+                "salmos",
+                "louvor",
+                "cristao",
+                "feemjesus",
+                "devocional",
+                "milagres",
+                "jesus",
             ],
             "en": [
-                "paradiselandscape",
-                "tropicalparadise",
-                "beautifuldestinations",
-                "dreamdestinations",
-                "maldives",
-                "borabora",
-                "crystalclearwater",
-                "hiddenparadise",
-                "earthpix",
-                "swissalps",
-                "natureparadise",
-                "aerialparadise",
+                "jesus",
+                "bibleverse",
+                "christianmotivation",
+                "gospel",
+                "dailyprayer",
+                "scripture",
+                "christianity",
+                "godisgood",
+                "psalms",
+                "worship",
+                "biblestudy",
+                "sermonclips",
+                "faithinjesus",
             ],
             "es": [
-                "paisajesparadisiacos",
-                "lugaresparadisiacos",
-                "playasparadisiacas",
-                "destinosdesueno",
-                "paraiso",
-                "naturalezaincreible",
-                "maldivas",
-                "aguascalidas",
-                "viajesincreibles",
+                "jesus",
+                "biblia",
+                "evangelio",
+                "palabradedios",
+                "oraciondeldia",
+                "versiculosbiblicos",
+                "predicacion",
+                "salmos",
+                "alabanza",
+                "cristiano",
+                "reflexioncristiana",
+            ],
+        },
+        "dm_queries": {
+            "pt": [
+                "pregação cristã mensagem de Jesus",
+                "versículo bíblico reflexão palavra de Deus",
+                "oração poderosa salmo do dia cristão",
+                "louvor adoração evangélica gospel",
+                "estudo bíblico evangelho Jesus Cristo",
+                "testemunho cristão milagre fé em Deus",
+            ],
+            "en": [
+                "christian sermon Jesus gospel message",
+                "bible verse daily prayer scripture",
+                "christian faith testimony miracle God",
+                "worship gospel praise Jesus Christ",
+                "psalms bible reflection christian",
+            ],
+            "es": [
+                "predicación cristiana mensaje de Jesús",
+                "versículo bíblico oración palabra de Dios",
+                "alabanza cristiana evangelio salmos",
+                "reflexión bíblica fe en Jesús",
+            ],
+        },
+        "keywords": [
+            "jesus", "cristo", "christ", "deus", "god", "dios", "biblia", "bible", "biblico",
+            "evangelho", "gospel", "evangelio", "evangelico", "cristao", "crista", "christian",
+            "cristiano", "oracao", "orar", "prayer", "pray", "oracion", "versiculo", "verse",
+            "scripture", "salmo", "salmos", "psalm", "pregacao", "pregar", "sermon", "predicacion",
+            "pastor", "padre", "igreja", "church", "iglesia", "louvor", "adoracao", "worship",
+            "praise", "alabanza", "milagre", "miracle", "milagro", "bencao", "abencoado", "blessing",
+            "bendicion", "fe", "faith", "senhor", "lord", "espirito santo", "holy spirit", "devocional",
+            "devotional", "palavra de deus", "word of god", "amem", "amen", "aleluia", "hallelujah",
+            "cruz", "ressurreicao", "parabola", "proverbios", "genesis", "apocalipse", "mateus",
+            "joao", "romanos", "corintios", "isaias", "jeremias", "davi", "moises", "abraao",
+            "catolico", "catolica", "missa", "terco", "novena", "hino", "harpa crista", "testemunho",
+        ],
+        "exclude_keywords": [
+            "fortnite", "minecraft", "gta", "freefire", "roblox", "valorant", "anime",
+            "horoscopo", "tarot", "signo", "astrologia", "zodiaco", "umbanda", "candomble",
+            "budismo", "islam", "quran", "alcorao", "hindu", "pegadinha", "gameplay", "asmr slime",
+            "hoodie", "link in profile", "link in bio", "merch", "shop now",
+        ],
+    },
+    "motivacional": {
+        "label": "Motivacional & Mindset",
+        "category": "Fé & Reflexão",
+        "hashtags": ["motivacao", "sucesso", "disciplina", "estoicismo", "mentalidade"],
+        "hashtags_by_lang": {
+            "pt": ["motivacao", "sucesso", "reflexao", "disciplina", "estoicismo", "mentalidade", "foco", "desenvolvimentopessoal", "superacao", "prosperidade"],
+            "en": ["motivation", "mindset", "discipline", "stoicism", "selfimprovement", "successmindset", "dailyquotes", "grindset", "lifeadvice"],
+            "es": ["motivacion", "exito", "mentalidad", "disciplina", "estoicismo", "reflexiones", "superacion", "crecimientopersonal"],
+        },
+        "dm_queries": {
+            "pt": ["motivação sucesso disciplina", "estoicismo mentalidade foco", "reflexão de vida superação", "desenvolvimento pessoal hábitos"],
+            "en": ["motivation mindset discipline", "stoic advice life lesson", "self improvement success habits", "daily motivation speech"],
+            "es": ["motivación éxito disciplina", "estoicismo mentalidad", "reflexión de vida superación"],
+        },
+        "keywords": [
+            "motivac", "motivat", "sucesso", "success", "exito", "disciplin", "estoic", "stoic",
+            "mindset", "mentalidad", "foco", "focus", "superacao", "superacion", "habito", "habit",
+            "reflexao", "reflexion", "conselho", "advice", "sabedoria", "wisdom", "evolucao",
+            "desenvolvimento pessoal", "self improvement", "crescimento", "proposito", "vencer",
+            "determinacao", "resiliencia", "coragem", "courage", "produtividade", "vitoria",
+            "marcus aurelius", "seneca", "licao de vida", "life lesson", "frase", "quote",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "gameplay", "receita de bolo"],
+    },
+    "psicologia": {
+        "label": "Psicologia & Relacionamentos",
+        "category": "Fé & Reflexão",
+        "hashtags": ["psicologia", "relacionamentos", "inteligenciaemocional", "saudemental", "comportamento"],
+        "hashtags_by_lang": {
+            "pt": ["psicologia", "relacionamentos", "inteligenciaemocional", "saudemental", "comportamento", "terapia", "autoestima", "linguagemcorporal", "amorproprio", "ansiedade"],
+            "en": ["psychologyfacts", "relationships", "emotionalintelligence", "mentalhealth", "humanbehavior", "bodylanguage", "selflove", "therapy", "attachmentstyle"],
+            "es": ["psicologia", "relaciones", "inteligenciaemocional", "saludmental", "comportamiento", "autoestima", "terapia", "amorpropio"],
+        },
+        "dm_queries": {
+            "pt": ["psicologia comportamento humano fatos", "relacionamento saudável inteligência emocional", "sinais linguagem corporal psicologia", "ansiedade autoestima terapia dicas"],
+            "en": ["psychology facts human behavior", "relationship advice emotional intelligence", "body language signs psychology", "mental health self esteem tips"],
+            "es": ["psicología comportamiento humano", "relaciones pareja inteligencia emocional", "lenguaje corporal señales", "salud mental autoestima"],
+        },
+        "keywords": [
+            "psicolog", "psycholog", "relacionamento", "relationship", "relacion", "emocional", "emotional",
+            "ansiedade", "anxiety", "ansiedad", "autoestima", "self esteem", "terapia", "therapy",
+            "comportamento", "behavior", "mente", "mind", "narcisista", "narcissist", "manipulacao",
+            "linguagem corporal", "body language", "amor", "casal", "couple", "pareja", "namoro",
+            "casamento", "saude mental", "mental health", "trauma", "empatia", "empatia", "neurociencia",
+            "cerebro", "brain", "inseguranca", "ciumes", "amizade", "toxic", "toxico", "limites",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "gameplay", "receita"],
+    },
+
+    # ── ESTILO DE VIDA ─────────────────────────────────────────────────────────
+    "viagens": {
+        "label": "Viagens & Paisagens Paradisíacas",
+        "category": "Estilo de Vida",
+        "hashtags": ["paisagensparadisiacas", "lugaresincriveis", "praiasparadisiacas", "paraiso", "viagens"],
+        "hashtags_by_lang": {
+            "pt": [
+                "paisagensparadisiacas", "lugaresparadisiacos", "praiasparadisiacas", "lugaresincriveis",
+                "paraisosdobrasil", "maldivas", "fernandodenoronha", "lencoismaranhenses",
+                "naturezasurreal", "cachoeiras", "destinosdossonhos", "viagensincriveis",
+            ],
+            "en": [
+                "paradiselandscape", "tropicalparadise", "beautifuldestinations", "dreamdestinations",
+                "maldives", "borabora", "crystalclearwater", "hiddenparadise",
+                "earthpix", "swissalps", "natureparadise", "aerialparadise",
+            ],
+            "es": [
+                "paisajesparadisiacos", "lugaresparadisiacos", "playasparadisiacas", "destinosdesueno",
+                "paraiso", "naturalezaincreible", "maldivas", "viajesincreibles",
             ],
         },
         "dm_queries": {
@@ -89,23 +219,25 @@ NICHES: dict[str, dict[str, Any]] = {
                 "Maldivas Bora Bora paraíso aéreo",
             ],
         },
-    },
-    "memes": {
-        "label": "Memes / Humor",
-        "hashtags": ["memesbr", "humorbr", "memesbrasil", "comediabr", "zueira", "engracado"],
-        "hashtags_by_lang": {
-            "pt": ["memesbr", "humorbr", "memesbrasil", "comediabr", "zueira", "engracado", "standupbr", "pegadinha", "videosengracados", "rindomuito"],
-            "en": ["funnyshorts", "memesdaily", "relatablememes", "comedyshorts", "trynottolaugh", "dankmemes", "prankshorts", "funnymoments", "laughoutloud"],
-            "es": ["memesespañol", "humorespañol", "risas", "comedia", "chistes", "bromas", "videosgraciosos", "humorlatino", "memeslatinos"],
-        },
-        "dm_queries": {
-            "pt": ["memes engraçados", "vídeos engraçados brasil", "pegadinha humor", "comédia curta", "zueira"],
-            "en": ["funny memes", "try not to laugh", "comedy skits", "funny moments", "hilarious fails"],
-            "es": ["memes graciosos", "videos de risa", "bromas divertidas", "comedia corta", "humor latino"],
-        },
+        "keywords": [
+            "viagem", "viagens", "travel", "viaje", "paisagem", "paisagens", "landscape", "paisaje",
+            "paraiso", "paradisiac", "paradise", "praia", "praias", "beach", "playa", "ilha", "island",
+            "isla", "maldivas", "maldives", "bora bora", "noronha", "lencois", "cachoeira", "waterfall",
+            "cascada", "montanha", "mountain", "alpes", "alps", "suica", "switzerland", "bali", "caribe",
+            "caribbean", "grecia", "santorini", "italia", "amalfi", "japao", "islandia", "iceland",
+            "noruega", "norway", "patagonia", "destino", "destination", "turismo", "tourism", "drone",
+            "aerial", "scenery", "lago", "lake", "mar", "oceano", "ocean", "agua cristalina", "turquoise",
+            "crystal clear", "resort", "hotel", "trilha", "natureza", "nature", "lugares", "places",
+            "cancun", "arraial", "maragogi", "bonito", "gramado", "chapada", "amazonia", "pantanal",
+        ],
+        "exclude_keywords": [
+            "minecraft", "gta", "roblox", "fortnite", "freefire", "gameplay", "receita", "bolo",
+            "futebol", "gol", "anime", "pegadinha",
+        ],
     },
     "receitas": {
-        "label": "Receitas / Culinária",
+        "label": "Receitas & Culinária",
+        "category": "Estilo de Vida",
         "hashtags": ["receitas", "receitasfaceis", "culinaria", "sobremesa", "airfryer", "receitarapida"],
         "hashtags_by_lang": {
             "pt": ["receitas", "receitasfaceis", "culinaria", "receitarapida", "sobremesa", "airfryer", "docefacil", "almocorapido", "lanchedatarde", "receitafit", "bolocaseiro", "gastronomia"],
@@ -113,69 +245,265 @@ NICHES: dict[str, dict[str, Any]] = {
             "es": ["recetasfaciles", "cocina", "recetasrapidas", "postresfaciles", "freidoradeaire", "comidacasera", "recetassaludables", "cocinarapida", "cenasrapidas"],
         },
         "dm_queries": {
-            "pt": ["receita fácil", "sobremesa rápida", "bolo caseiro receita", "lanche rápido", "receita airfryer", "jantar simples"],
-            "en": ["easy recipe", "quick dessert", "air fryer recipe", "cooking hack", "5 minute meal"],
-            "es": ["receta fácil", "postre rápido", "receta casera", "cena rápida", "cocina fácil"],
+            "pt": ["receita fácil rápida", "sobremesa fácil deliciosa", "bolo caseiro receita", "lanche rápido airfryer", "jantar simples receita"],
+            "en": ["easy recipe quick meal", "quick dessert recipe", "air fryer recipe", "cooking hack food", "5 minute meal"],
+            "es": ["receta fácil rápida", "postre rápido casero", "receta freidora de aire", "cena rápida cocina"],
         },
+        "keywords": [
+            "receita", "recipe", "receta", "culinaria", "cozinha", "cooking", "cook", "cocina",
+            "sobremesa", "dessert", "postre", "bolo", "cake", "torta", "doce", "sweet", "chocolate",
+            "airfryer", "air fryer", "lanche", "snack", "almoco", "jantar", "dinner", "lunch", "meal",
+            "comida", "food", "gastronomia", "chef", "ingrediente", "ingredient", "massa", "pasta",
+            "pizza", "hamburguer", "burger", "frango", "chicken", "carne", "beef", "churrasco", "bbq",
+            "pao", "bread", "queijo", "cheese", "batata", "potato", "salada", "salad", "cafe da manha",
+            "breakfast", "pudim", "brigadeiro", "mousse", "macarrao", "arroz", "feijao", "lasanha",
+            "tapioca", "panqueca", "pancake", "brownie", "cookie", "sorvete", "ice cream", "delicia",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "gta", "freefire", "gameplay", "futebol"],
+    },
+    "fitness": {
+        "label": "Fitness, Treino & Saúde",
+        "category": "Estilo de Vida",
+        "hashtags": ["fitness", "treino", "academia", "saude", "emagrecimento", "musculacao"],
+        "hashtags_by_lang": {
+            "pt": ["treino", "academia", "musculacao", "fitnessbr", "emagrecimento", "saude", "treinoemcasa", "hipertrofia", "calistenia", "dieta", "nutricao", "corrida"],
+            "en": ["fitness", "workout", "gym", "gymmotivation", "calisthenics", "fatloss", "muscle", "health", "homeworkout", "bodybuilding", "nutrition"],
+            "es": ["fitness", "entrenamiento", "gimnasio", "salud", "ejercicio", "calistenia", "adelgazar", "musculacion", "nutricion"],
+        },
+        "dm_queries": {
+            "pt": ["treino academia hipertrofia dicas", "exercício em casa emagrecer", "musculação treino correto", "dicas saúde nutrição fitness"],
+            "en": ["gym workout tips muscle", "home workout fat loss", "calisthenics training fitness", "health nutrition tips"],
+            "es": ["entrenamiento gimnasio ejercicios", "rutina en casa adelgazar", "salud nutrición fitness"],
+        },
+        "keywords": [
+            "treino", "treinar", "workout", "entrenamiento", "academia", "gym", "gimnasio",
+            "fitness", "musculacao", "muscle", "musculo", "hipertrofia", "calistenia", "calisthenics",
+            "exercicio", "exercise", "ejercicio", "emagrec", "fat loss", "weight loss", "adelgazar",
+            "dieta", "diet", "nutricao", "nutrition", "proteina", "protein", "creatina", "whey",
+            "abdomen", "abs", "gluteo", "perna", "biceps", "peito", "costas", "agachamento", "squat",
+            "flexao", "pushup", "cardio", "corrida", "running", "saude", "health", "salud", "alongamento",
+            "pilates", "yoga", "crossfit", "shape", "bodybuilding", "maromba", "personal trainer",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "gta", "freefire", "gameplay", "anime"],
+    },
+    "beleza": {
+        "label": "Beleza, Moda & Skincare",
+        "category": "Estilo de Vida",
+        "hashtags": ["beleza", "maquiagem", "skincare", "moda", "cabelo"],
+        "hashtags_by_lang": {
+            "pt": ["maquiagem", "skincare", "beleza", "cabelos", "moda", "lookdodia", "makeupbr", "autocuidado", "unhas", "dicasdebeleza"],
+            "en": ["makeup", "skincare", "beautytips", "fashion", "hairstyle", "grwm", "ootd", "selfcare", "nails", "glowup"],
+            "es": ["maquillaje", "skincare", "belleza", "moda", "peinados", "cuidadodelapiel", "outfits", "uñas"],
+        },
+        "dm_queries": {
+            "pt": ["maquiagem tutorial dicas beleza", "skincare rotina pele perfeita", "penteados cabelo dicas moda", "look do dia estilo fashion"],
+            "en": ["makeup tutorial beauty hacks", "skincare routine glowing skin", "hairstyle tips fashion outfit", "grwm beauty style"],
+            "es": ["maquillaje tutorial consejos belleza", "skincare rutina piel", "peinados moda estilo"],
+        },
+        "keywords": [
+            "maquiagem", "makeup", "maquillaje", "skincare", "pele", "skin", "piel", "beleza", "beauty",
+            "belleza", "moda", "fashion", "look", "outfit", "ootd", "estilo", "style", "cabelo", "hair",
+            "penteado", "hairstyle", "peinado", "unha", "nails", "batom", "lipstick", "base", "blush",
+            "delineado", "rimel", "perfume", "fragrance", "autocuidado", "selfcare", "grwm", "glow up",
+            "hidratante", "protetor solar", "sunscreen", "serum", "estetica", "sobrancelha", "roupa",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "gta", "freefire", "gameplay", "futebol"],
+    },
+    "faca_voce_mesmo": {
+        "label": "Casa, DIY & Hacks Práticos",
+        "category": "Estilo de Vida",
+        "hashtags": ["diy", "dicasdecasa", "organizacao", "lifehacks", "decoracao"],
+        "hashtags_by_lang": {
+            "pt": ["dicasdecasa", "diy", "organizacao", "decoracao", "truques", "facavocemesmo", "limpeza", "reforma", "jardinagem", "ideiascriativas"],
+            "en": ["lifehacks", "diy", "homehacks", "organization", "homedecor", "cleaninghacks", "woodworking", "craftideas", "smartgadgets"],
+            "es": ["trucosdecasa", "diy", "organizacion", "decoracion", "limpieza", "ideascreativas", "manualidades"],
+        },
+        "dm_queries": {
+            "pt": ["dicas de casa organização limpeza", "faça você mesmo diy decoração", "truques geniais casa prática", "ideias criativas artesanato reforma"],
+            "en": ["genius home life hacks", "diy home decor ideas", "organization cleaning hacks", "creative crafts woodworking"],
+            "es": ["trucos de casa organización", "ideas diy decoración", "limpieza consejos hogar"],
+        },
+        "keywords": [
+            "diy", "faca voce mesmo", "hack", "hacks", "truque", "truques", "truco", "dica de casa",
+            "casa", "home", "hogar", "organizacao", "organization", "organizar", "decoracao", "decor",
+            "limpeza", "cleaning", "limpiar", "reforma", "renovation", "marcenaria", "woodworking",
+            "ferramenta", "tool", "artesanato", "craft", "manualidades", "jardim", "garden", "planta",
+            "cozinha organizada", "quarto", "sala", "banheiro", "ideia criativa", "genial", "reaproveitar",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "gta", "freefire", "gameplay", "futebol"],
+    },
+    "pets": {
+        "label": "Pets & Animais Fofos",
+        "category": "Estilo de Vida",
+        "hashtags": ["pets", "cachorros", "gatos", "animaisfofos", "dogshorts"],
+        "hashtags_by_lang": {
+            "pt": ["cachorros", "gatos", "petsbr", "animaisfofos", "animaisengracados", "filhotes", "gatinhos", "doguinhos", "petlover", "goldenretriever"],
+            "en": ["cutepets", "funnydogs", "funnycats", "puppies", "kittens", "dogshorts", "catshorts", "animalsdoingthings", "petlovers", "goldenretriever"],
+            "es": ["perros", "gatos", "mascotas", "animalesgraciosos", "cachorros", "gatitos", "perritos"],
+        },
+        "dm_queries": {
+            "pt": ["cachorros engraçados fofos", "gatos engraçados fofos", "animais fofos filhotes pets", "doguinhos gatinhos momentos"],
+            "en": ["funny dogs cute puppies", "funny cats cute kittens", "adorable pets animals", "hilarious dog cat moments"],
+            "es": ["perros graciosos tiernos", "gatos divertidos gatitos", "mascotas adorables animales"],
+        },
+        "keywords": [
+            "pet", "pets", "cachorro", "dog", "dogs", "perro", "cao", "doguinho", "puppy", "puppies",
+            "filhote", "gato", "gatos", "cat", "cats", "gatinho", "kitten", "kittens", "animal",
+            "animais", "animals", "golden", "husky", "bulldog", "poodle", "shih tzu", "caramelo",
+            "pitbull", "labrador", "pastor alemao", "papagaio", "calopsita", "hamster", "coelho",
+            "veterinario", "adestramento", "racao", "mascotas", "fofo", "cute", "adorable",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "gta", "freefire", "gameplay"],
+    },
+
+    # ── CONHECIMENTO & FINANÇAS ────────────────────────────────────────────────
+    "financas": {
+        "label": "Finanças, Dinheiro & Investimentos",
+        "category": "Conhecimento & Finanças",
+        "hashtags": ["financas", "investimentos", "dinheiro", "educacaofinanceira", "empreendedorismo"],
+        "hashtags_by_lang": {
+            "pt": ["financas", "investimentos", "dinheiro", "educacaofinanceira", "rendapassiva", "empreendedorismo", "dividendos", "economizar", "riqueza", "negocios"],
+            "en": ["personalfinance", "investing", "money", "wealth", "passiveincome", "entrepreneurship", "stockmarket", "financialfreedom", "business", "sidehustle"],
+            "es": ["finanzas", "inversiones", "dinero", "educacionfinanciera", "emprendimiento", "ingresospasivos", "negocios", "ahorro"],
+        },
+        "dm_queries": {
+            "pt": ["educação financeira investimentos dicas", "como economizar dinheiro renda extra", "dividendos bolsa valores iniciantes", "empreendedorismo negócios lucro"],
+            "en": ["personal finance investing tips", "passive income wealth building", "stock market money advice", "entrepreneurship business tips"],
+            "es": ["finanzas personales inversiones", "como ahorrar dinero ingresos", "emprendimiento negocios éxito"],
+        },
+        "keywords": [
+            "financa", "finance", "dinheiro", "money", "dinero", "investimento", "invest", "inversion",
+            "renda", "income", "dividendo", "dividend", "acao", "acoes", "stocks", "bolsa", "tesouro",
+            "cdb", "selic", "fii", "cripto", "bitcoin", "economia", "economizar", "poupar", "saving",
+            "ahorro", "rico", "riqueza", "wealth", "milionario", "millionaire", "empreendedor",
+            "entrepreneur", "negocio", "business", "lucro", "profit", "vendas", "marketing", "credito",
+            "cartao", "divida", "salario", "aposentadoria", "liberdade financeira", "financial",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "gta", "freefire", "gameplay", "anime"],
     },
     "tecnologia": {
         "label": "Tecnologia & IA",
-        "hashtags": ["tecnologia", "inteligenciaartificial", "dicasdecelular", "truques", "pcgamer"],
+        "category": "Conhecimento & Finanças",
+        "hashtags": ["tecnologia", "inteligenciaartificial", "dicasdecelular", "truques", "gadgets"],
         "hashtags_by_lang": {
             "pt": ["tecnologia", "inteligenciaartificial", "dicasdecelular", "truquesandroid", "dicasiphone", "ferramentasia", "gadgets", "setupgamer", "programacao", "inovacao"],
             "en": ["techshorts", "aitools", "techfacts", "iphonetips", "androidtips", "coolgadgets", "futuretech", "codinglife", "techhacks"],
             "es": ["tecnologia", "inteligenciaartificial", "trucoscelular", "herramientasIA", "gadgets", "trucosiphone", "androidtrucos", "techshorts"],
         },
         "dm_queries": {
-            "pt": ["tecnologia celular", "inteligência artificial dicas", "truques smartphone", "gadgets incríveis", "novidades tech"],
-            "en": ["tech ai tips", "cool gadgets", "smartphone tricks", "future technology", "ai tools"],
-            "es": ["tecnología inteligencia artificial", "trucos celular", "gadgets increíbles", "apps útiles"],
+            "pt": ["tecnologia celular dicas", "inteligência artificial ferramentas", "truques smartphone android iphone", "gadgets incríveis novidades tech"],
+            "en": ["tech ai tools tips", "cool gadgets review", "smartphone tricks iphone android", "future technology innovation"],
+            "es": ["tecnología inteligencia artificial", "trucos celular android iphone", "gadgets increíbles apps"],
         },
+        "keywords": [
+            "tecnologia", "tech", "technology", "inteligencia artificial", "artificial intelligence",
+            "chatgpt", "gemini", "openai", "claude", "celular", "smartphone", "iphone", "android",
+            "samsung", "apple", "xiaomi", "windows", "notebook", "laptop", "pc", "computador",
+            "gadget", "gadgets", "aplicativo", "app", "apps", "software", "programacao", "coding",
+            "python", "javascript", "robo", "robot", "inovacao", "hardware", "gpu", "processador",
+            "whatsapp", "wifi", "bateria", "camera", "setup", "teclado", "monitor", "futuro", "site",
+        ],
+        "exclude_keywords": ["receita de bolo", "futebol gol", "novela"],
     },
-    "motivacional": {
-        "label": "Motivacional / Mindset",
-        "hashtags": ["motivacao", "sucesso", "reflexao", "disciplina", "estoicismo"],
+    "curiosidades": {
+        "label": "Curiosidades & Mistérios",
+        "category": "Conhecimento & Finanças",
+        "hashtags": ["curiosidades", "vocesabia", "fatos", "misterios", "ciencia"],
         "hashtags_by_lang": {
-            "pt": ["motivacao", "sucesso", "reflexao", "disciplina", "estoicismo", "mentalidade", "foco", "desenvolvimentopessoal", "superacao", "prosperidade"],
-            "en": ["motivation", "mindset", "discipline", "stoicism", "selfimprovement", "successmindset", "dailyquotes", "grindset", "lifeadvice"],
-            "es": ["motivacion", "exito", "mentalidad", "disciplina", "estoicismo", "reflexiones", "superacion", "crecimientopersonal"],
+            "pt": ["curiosidades", "vocesabia", "fatos", "misterios", "ciencia", "fatosdesconhecidos", "espaco", "universo", "incrivel", "segredos"],
+            "en": ["didyouknow", "funfacts", "mindblowingfacts", "sciencefacts", "mysteries", "spacefacts", "interestingfacts", "unexplained", "weirdfacts"],
+            "es": ["curiosidades", "sabiasque", "datoscuriosos", "misterios", "ciencia", "datossorprendentes", "espacio", "universo"],
         },
         "dm_queries": {
-            "pt": ["motivação sucesso", "disciplina foco", "reflexão vida", "estoicismo mindset", "superação"],
-            "en": ["motivation mindset", "stoic advice", "discipline success", "self improvement", "life lesson"],
-            "es": ["motivación éxito", "disciplina mentalidad", "reflexión de vida", "estoicismo"],
+            "pt": ["curiosidades incríveis você sabia", "mistérios do mundo fatos reais", "ciência espaço universo curiosidades", "fatos desconhecidos impressionantes"],
+            "en": ["mind blowing facts did you know", "unexplained mysteries science facts", "space universe amazing facts", "weird true facts"],
+            "es": ["curiosidades sorprendentes sabías que", "misterios del mundo datos curiosos", "ciencia espacio universo"],
         },
+        "keywords": [
+            "curiosidade", "curious", "curioso", "voce sabia", "did you know", "sabias que",
+            "fato", "fatos", "fact", "facts", "dato", "misterio", "mystery", "misterios",
+            "ciencia", "science", "espaco", "space", "universo", "universe", "planeta", "nasa",
+            "segredo", "secret", "incrivel", "mind blowing", "descoberta", "discovery", "experimento",
+            "experiment", "fisica", "quimica", "biologia", "oceano profundo", "antartida", "piramide",
+            "enigmas", "explicacao", "como funciona", "how it works", "por que", "verdade", "mito",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "gameplay"],
     },
-    "anime": {
-        "label": "Anime / Edits",
-        "hashtags": ["animebr", "animeedit", "animes", "otakubr", "amv"],
+    "historia": {
+        "label": "História & Civilizações",
+        "category": "Conhecimento & Finanças",
+        "hashtags": ["historia", "historiaantiga", "civilizacoes", "arqueologia", "imperioromano"],
         "hashtags_by_lang": {
-            "pt": ["animebr", "animesbrasil", "otakubr", "animeedit", "narutobr", "onepiecebr", "jujutsukaisen", "dragonballbr", "manga", "cenasdeanime"],
-            "en": ["animeedit", "animeshorts", "anime", "amvedit", "sololeveling", "jujutsukaisen", "onepiece", "demonslayer", "animemoments"],
-            "es": ["animeespañol", "animes", "animeedit", "otakulatino", "escenasdeanime", "dragonball", "onepiecelatino", "amvanime"],
+            "pt": ["historia", "historiaantiga", "imperioromano", "egitoantigo", "arqueologia", "guerramundial", "historiadobrasil", "fatosdehistoria", "idademedia", "civilizacoes"],
+            "en": ["history", "ancienthistory", "romanempire", "ancientegypt", "archaeology", "worldhistory", "historyfacts", "medieval", "ww2history"],
+            "es": ["historia", "historiaantigua", "imperioromano", "egiptoantiguo", "arqueologia", "datosdehistoria", "civilizaciones"],
         },
         "dm_queries": {
-            "pt": ["anime brasil", "edit anime", "cenas épicas anime", "curiosidades anime", "otaku"],
-            "en": ["anime edit", "epic anime fight", "anime moments", "top anime scenes"],
-            "es": ["anime español", "escenas épicas anime", "edit anime", "curiosidades anime"],
+            "pt": ["história antiga império romano egito", "fatos históricos arqueologia descobertas", "história do Brasil curiosidades", "civilizações antigas mistérios"],
+            "en": ["ancient history roman empire egypt", "archaeology discoveries history facts", "medieval history civilizations", "world history documentaries"],
+            "es": ["historia antigua imperio romano egipto", "arqueología descubrimientos historia", "civilizaciones antiguas datos"],
         },
+        "keywords": [
+            "historia", "history", "historico", "historical", "antigo", "ancient", "roma", "romano",
+            "roman", "egito", "egypt", "farao", "pharaoh", "piramide", "grecia", "greek", "esparta",
+            "sparta", "viking", "medieval", "idade media", "guerra", "war", "batalha", "battle",
+            "imperio", "empire", "rei", "rainha", "arqueologia", "archaeology", "civilizacao",
+            "civilization", "maia", "asteca", "inca", "samurai", "napoleao", "cleopatra", "cesar",
+            "seculo", "century", "dinastia", "descobrimento", "colonia", "imperador", "templo",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "gameplay", "receita"],
     },
-    "religiao": {
-        "label": "Religião / Fé",
-        "hashtags": ["fe", "deus", "oracao", "versiculo", "evangelho"],
+    "natureza": {
+        "label": "Natureza Selvagem & Vida Animal",
+        "category": "Conhecimento & Finanças",
+        "hashtags": ["natureza", "vidaselvagem", "wildlife", "animais", "planeta"],
         "hashtags_by_lang": {
-            "pt": ["fe", "deus", "oracao", "versiculo", "palavradedeus", "biblia", "reflexaocrista", "bomdiacomdeus", "salmos", "milagre"],
-            "en": ["faith", "bibleverse", "christianmotivation", "prayer", "godisgood", "scripture", "jesus", "dailydevotional", "gospel"],
-            "es": ["fe", "dios", "oracion", "biblia", "versiculos", "reflexioncristiana", "salmos", "bendiciones"],
+            "pt": ["vidaselvagem", "natureza", "animaisselvagens", "documentario", "oceano", "floresta", "leao", "tubarao", "aves", "planeta"],
+            "en": ["wildlife", "nature", "wildanimals", "nationalgeographic", "oceanlife", "predators", "animalplanet", "earth", "naturelovers", "safari"],
+            "es": ["vidasalvaje", "naturaleza", "animalessalvajes", "oceano", "selva", "documental", "fauna"],
         },
         "dm_queries": {
-            "pt": ["fé oração", "mensagem de Deus", "salmo do dia", "reflexão bíblica", "palavra de fé"],
-            "en": ["faith bible", "daily prayer", "christian message", "scripture reflection"],
-            "es": ["fe oración", "mensaje de Dios", "reflexión bíblica", "salmos"],
+            "pt": ["vida selvagem animais natureza 4k", "predadores natureza documentário", "vida marinha oceano tubarão baleia", "floresta amazônica fauna brasileira"],
+            "en": ["wildlife nature animals 4k", "wild predators safari documentary", "ocean marine life whales sharks", "amazing wild animals earth"],
+            "es": ["vida salvaje animales naturaleza 4k", "depredadores fauna documental", "vida marina océano ballenas"],
         },
+        "keywords": [
+            "natureza", "nature", "naturaleza", "selvagem", "wild", "wildlife", "salvaje",
+            "animal", "animals", "animais", "fauna", "flora", "leao", "lion", "tigre", "tiger",
+            "onca", "jaguar", "lobo", "wolf", "urso", "bear", "aguia", "eagle", "tubarao", "shark",
+            "baleia", "whale", "golfinho", "dolphin", "cobra", "snake", "crocodilo", "elefante",
+            "elephant", "gorila", "macaco", "floresta", "forest", "selva", "jungle", "amazonia",
+            "safari", "oceano", "ocean", "marinho", "recife", "coral", "vulcao", "volcano", "predador",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "gameplay", "receita"],
+    },
+
+    # ── ENTRETENIMENTO ─────────────────────────────────────────────────────────
+    "memes": {
+        "label": "Memes & Humor",
+        "category": "Entretenimento",
+        "hashtags": ["memesbr", "humorbr", "memesbrasil", "comediabr", "engracado"],
+        "hashtags_by_lang": {
+            "pt": ["memesbr", "humorbr", "memesbrasil", "comediabr", "zueira", "engracado", "standupbr", "pegadinha", "videosengracados", "rindomuito"],
+            "en": ["funnyshorts", "memesdaily", "relatablememes", "comedyshorts", "trynottolaugh", "dankmemes", "prankshorts", "funnymoments", "laughoutloud"],
+            "es": ["memesespañol", "humorespañol", "risas", "comedia", "chistes", "bromas", "videosgraciosos", "humorlatino", "memeslatinos"],
+        },
+        "dm_queries": {
+            "pt": ["memes engraçados brasil", "vídeos engraçados humor", "pegadinha comédia curta", "standup humor brasileiro"],
+            "en": ["funny memes try not to laugh", "comedy skits hilarious", "funny moments fails", "prank comedy shorts"],
+            "es": ["memes graciosos videos de risa", "bromas divertidas comedia", "humor latino chistes"],
+        },
+        "keywords": [
+            "meme", "memes", "humor", "comedia", "comedy", "engracado", "engracados", "funny",
+            "hilarious", "gracioso", "risa", "risada", "laugh", "zueira", "pegadinha", "prank",
+            "broma", "standup", "piada", "joke", "chiste", "fail", "fails", "trolagem", "troll",
+            "comico", "parodia", "parody", "satira", "esquete", "skit", "rindo", "kkkk", "lol",
+        ],
+        "exclude_keywords": ["pregacao", "sermon", "aula completa", "tutorial python"],
     },
     "filmes": {
-        "label": "Filmes / Cinema",
+        "label": "Filmes & Cinema",
+        "category": "Entretenimento",
         "hashtags": ["filmes", "cinema", "cenasdefilmes", "dicasdefilmes", "resumodefilmes"],
         "hashtags_by_lang": {
             "pt": ["filmes", "cinema", "cenasdefilmes", "dicasdefilmes", "resumodefilmes", "curiosidadesdecinema", "filmesnetflix", "filmesdeacao", "filmesdeterror", "cortesdefilmes"],
@@ -183,55 +511,67 @@ NICHES: dict[str, dict[str, Any]] = {
             "es": ["peliculas", "cine", "escenasdepeliculas", "resumendepeliculas", "datosdecine", "peliculasnetflix", "recomendacionesdecine"],
         },
         "dm_queries": {
-            "pt": ["filmes cinema", "curiosidades filmes", "melhores cenas cinema", "dicas de filmes", "trailers filmes"],
-            "en": ["movie scenes", "film facts", "movie clips", "cinema trivia", "best movie moments"],
-            "es": ["películas cine", "escenas de películas", "curiosidades cine", "recomendaciones películas"],
+            "pt": ["filmes cinema melhores cenas", "curiosidades filmes resumo", "dicas de filmes ação suspense", "bastidores cinema hollywood"],
+            "en": ["best movie scenes clips", "movie facts cinema trivia", "movie recap film breakdown", "hollywood behind the scenes"],
+            "es": ["mejores escenas películas cine", "curiosidades cine resumen películas", "recomendaciones películas"],
         },
+        "keywords": [
+            "filme", "filmes", "movie", "movies", "pelicula", "peliculas", "cinema", "cine", "film",
+            "cena", "cenas", "scene", "escena", "trailer", "hollywood", "ator", "actor", "atriz",
+            "diretor", "director", "oscar", "netflix", "marvel", "dc", "batman", "spiderman", "terror",
+            "horror", "suspense", "acao", "action", "ficcao", "scifi", "resumo", "recap", "bastidores",
+            "easter egg", "climax", "protagonista", "vilao", "saga", "trilogia",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "receita"],
     },
     "series": {
-        "label": "Séries / Cortes",
-        "hashtags": ["series", "netflixbrasil", "dorama", "cortesdeseries"],
+        "label": "Séries & Doramas",
+        "category": "Entretenimento",
+        "hashtags": ["series", "netflixbrasil", "dorama", "cortesdeseries", "kdrama"],
         "hashtags_by_lang": {
             "pt": ["series", "netflixbrasil", "dorama", "cortesdeseries", "dicasdeseries", "kdrama", "seriesnetflix", "hbomax", "primevideo", "cenasdeseries"],
             "en": ["tvshows", "netflixseries", "seriesclips", "kdrama", "tvscenes", "bingewatch", "bestseries", "showrecap"],
             "es": ["seriesnetflix", "series", "doramas", "escenasdeseries", "kdramas", "recomendacionesdeseries", "cortesdeseries"],
         },
         "dm_queries": {
-            "pt": ["séries", "dicas de séries", "dorama cenas", "melhores séries", "cortes séries"],
-            "en": ["tv series", "netflix clips", "kdrama scenes", "best tv moments"],
-            "es": ["series", "mejores series", "doramas escenas", "series netflix"],
+            "pt": ["séries netflix melhores cenas", "dorama kdrama cenas emocionantes", "dicas de séries cortes", "séries suspense drama"],
+            "en": ["tv series best scenes clips", "kdrama netflix clips", "best tv show moments", "series recap breakdown"],
+            "es": ["mejores series escenas netflix", "doramas kdramas escenas", "recomendaciones series"],
         },
+        "keywords": [
+            "serie", "series", "dorama", "doramas", "kdrama", "k-drama", "netflix", "hbo", "prime video",
+            "disney+", "temporada", "season", "episodio", "episode", "capitulo", "tv show", "sitcom",
+            "novela", "stranger things", "breaking bad", "game of thrones", "the boys", "bridgerton",
+            "squid game", "round 6", "peaky blinders", "greys anatomy", "friends", "the office", "elenco",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "receita"],
     },
-    "curiosidades": {
-        "label": "Curiosidades / Mistérios",
-        "hashtags": ["curiosidades", "vocesabia", "fatos", "misterios", "ciencia"],
+    "anime": {
+        "label": "Anime & Edits",
+        "category": "Entretenimento",
+        "hashtags": ["animebr", "animeedit", "animes", "otakubr", "amv"],
         "hashtags_by_lang": {
-            "pt": ["curiosidades", "vocesabia", "fatos", "misterios", "ciencia", "historia", "fatosdesconhecidos", "espaco", "natureza", "psicologia"],
-            "en": ["didyouknow", "funfacts", "mindblowingfacts", "sciencefacts", "historyfacts", "mysteries", "psychologyfacts", "spacefacts", "interesting"],
-            "es": ["curiosidades", "sabiasque", "datoscuriosos", "misterios", "ciencia", "historia", "psicologia", "datossorprendentes"],
+            "pt": ["animebr", "animesbrasil", "otakubr", "animeedit", "narutobr", "onepiecebr", "jujutsukaisen", "dragonballbr", "manga", "cenasdeanime"],
+            "en": ["animeedit", "animeshorts", "anime", "amvedit", "sololeveling", "jujutsukaisen", "onepiece", "demonslayer", "animemoments"],
+            "es": ["animeespañol", "animes", "animeedit", "otakulatino", "escenasdeanime", "dragonball", "onepiecelatino", "amvanime"],
         },
         "dm_queries": {
-            "pt": ["curiosidades", "mistérios do mundo", "fatos incríveis", "ciência curiosa", "história fatos"],
-            "en": ["amazing facts", "world mysteries", "science facts", "psychology trivia", "history facts"],
-            "es": ["curiosidades", "datos sorprendentes", "misterios del mundo", "ciencia curiosa"],
+            "pt": ["anime edit cenas épicas", "curiosidades anime mangá brasil", "naruto one piece jujutsu dragon ball", "melhores lutas anime"],
+            "en": ["anime edit amv epic fight", "solo leveling jujutsu kaisen one piece", "best anime moments scenes"],
+            "es": ["anime español escenas épicas edit", "dragon ball one piece naruto curiosidades"],
         },
-    },
-    "gaming": {
-        "label": "Gaming / Clips",
-        "hashtags": ["gamingbr", "jogos", "clipsbr", "freefire", "minecraft"],
-        "hashtags_by_lang": {
-            "pt": ["gamingbr", "jogos", "clipsbr", "freefire", "minecraftbr", "gtarp", "valorantbr", "fortnitebr", "gamerbr", "jogadas"],
-            "en": ["gamingclips", "gamingshorts", "epicgaming", "minecraftshorts", "valorantclips", "fortniteclips", "gtaclips", "proplays"],
-            "es": ["gamingespañol", "videojuegos", "clipsgaming", "minecraft", "freefirelatam", "fortnite", "jugadasepicas"],
-        },
-        "dm_queries": {
-            "pt": ["jogos gameplay", "melhores jogadas games", "clips gamer brasil", "minecraft dicas", "gta rp"],
-            "en": ["gaming clips", "epic gameplay", "pro gaming moments", "minecraft tricks", "fps highlights"],
-            "es": ["videojuegos gameplay", "mejores jugadas", "clips gaming", "trucos videojuegos"],
-        },
+        "keywords": [
+            "anime", "animes", "manga", "otaku", "amv", "naruto", "sasuke", "one piece", "luffy", "zoro",
+            "dragon ball", "goku", "vegeta", "jujutsu", "gojo", "sukuna", "demon slayer", "tanjiro",
+            "kimetsu", "solo leveling", "jinwoo", "attack on titan", "shingeki", "bleach", "ichigo",
+            "hunter x hunter", "chainsaw man", "my hero academia", "death note", "fullmetal", "berserk",
+            "boruto", "shonen", "isekai", "waifu", "cosplay", "dublado", "crunchyroll", "studio ghibli",
+        ],
+        "exclude_keywords": ["receita", "futebol", "pregacao"],
     },
     "nostalgia": {
         "label": "Retrô / Nostalgia 80/90/2000",
+        "category": "Entretenimento",
         "hashtags": ["nostalgia", "anos90", "anos80", "anos2000", "infancia90"],
         "hashtags_by_lang": {
             "pt": ["nostalgia", "anos90", "anos80", "anos2000", "infancia90", "velhostempos", "tuneldotempo", "nostalgiabr", "retro90s", "saudade"],
@@ -239,12 +579,231 @@ NICHES: dict[str, dict[str, Any]] = {
             "es": ["nostalgia90s", "años90", "años80", "años2000", "infancia90", "recuerdos90s", "retro", "tiempospasados"],
         },
         "dm_queries": {
-            "pt": ["nostalgia anos 90", "comerciais antigos anos 80 90", "infância anos 90 2000", "brinquedos antigos anos 90", "túnel do tempo brasil"],
-            "en": ["90s nostalgia", "80s retro memories", "2000s childhood nostalgia", "vhs retro commercials", "90s kids memories"],
-            "es": ["nostalgia años 90", "recuerdos años 80 90", "infancia años 2000", "comerciales antiguos 90s"],
+            "pt": ["nostalgia anos 90 infância Brasil", "comerciais antigos anos 80 90", "brinquedos antigos desenhos anos 90 2000", "túnel do tempo velhos tempos"],
+            "en": ["90s nostalgia childhood memories", "80s retro commercials vhs", "2000s y2k nostalgia throwback", "90s kids toys cartoons"],
+            "es": ["nostalgia años 90 infancia", "comerciales antiguos años 80 90", "recuerdos años 2000 retro"],
         },
+        "keywords": [
+            "nostalgia", "retro", "vintage", "anos 80", "anos 90", "anos 2000", "80s", "90s", "2000s",
+            "y2k", "infancia", "childhood", "velhos tempos", "tunel do tempo", "throwback", "saudade",
+            "vhs", "fita k7", "cassete", "locadora", "fliperama", "arcade", "super nintendo", "mega drive",
+            "ps1", "ps2", "playstation 2", "tamagotchi", "tazo", "chaves", "tv globinho", "tv colosso",
+            "castelo ratimbum", "orkut", "msn", "lan house", "comercial antigo", "antigamente", "classico",
+        ],
+        "exclude_keywords": ["fortnite", "freefire", "valorant"],
+    },
+    "musica": {
+        "label": "Música, Shows & Acústico",
+        "category": "Entretenimento",
+        "hashtags": ["musica", "cover", "violao", "show", "cantando"],
+        "hashtags_by_lang": {
+            "pt": ["musica", "coverbr", "violao", "cantando", "vozeviolao", "sertanejo", "mpb", "rockbr", "piano", "acustico"],
+            "en": ["musicshorts", "singing", "guitar", "piano", "acousticcover", "livemusic", "vocalist", "streetmusician", "violin"],
+            "es": ["musica", "cantando", "guitarra", "coveracustico", "piano", "envivo", "concierto"],
+        },
+        "dm_queries": {
+            "pt": ["voz e violão cover acústico incrível", "cantor de rua talento voz impressionante", "solo guitarra piano música ao vivo", "clássicos música brasileira show"],
+            "en": ["amazing street musician singing live", "acoustic guitar piano cover live", "incredible vocal performance concert", "music talent surprise crowd"],
+            "es": ["cantante callejero voz increíble", "guitarra acústica piano cover en vivo", "música concierto talento"],
+        },
+        "keywords": [
+            "musica", "music", "song", "cancion", "cantor", "cantora", "singer", "singing", "cantando",
+            "voz", "vocal", "voice", "violao", "guitar", "guitarra", "piano", "bateria", "drums",
+            "violino", "violin", "saxofone", "acustico", "acoustic", "cover", "show", "concert",
+            "ao vivo", "live", "banda", "band", "rock", "pop", "jazz", "blues", "mpb", "sertanejo",
+            "pagode", "samba", "orquestra", "melodia", "riff", "solo", "palco", "plateia",
+        ],
+        "exclude_keywords": ["fortnite", "minecraft", "roblox", "freefire", "gameplay", "receita"],
+    },
+
+    # ── ESPORTES & MOTORES ─────────────────────────────────────────────────────
+    "futebol": {
+        "label": "Futebol & Esportes",
+        "category": "Esportes & Motores",
+        "hashtags": ["futebol", "gols", "dribles", "neymar", "esportes"],
+        "hashtags_by_lang": {
+            "pt": ["futebol", "futebolbrasileiro", "gols", "dribles", "brasileirao", "championsleague", "neymar", "cr7", "messi", "lances", "futsal"],
+            "en": ["football", "soccer", "goals", "skills", "championsleague", "messi", "ronaldo", "nba", "basketball", "sports", "ufc"],
+            "es": ["futbol", "goles", "regates", "championsleague", "messi", "cristianoronaldo", "deportes", "jugadas"],
+        },
+        "dm_queries": {
+            "pt": ["futebol golaços dribles incríveis", "melhores lances futebol brasileiro champions", "futsal habilidades gols bonitos", "esportes momentos épicos"],
+            "en": ["football best goals skills highlights", "soccer unbelievable moments champions", "basketball nba sports epic plays", "ufc boxing sports highlights"],
+            "es": ["fútbol mejores goles regates", "jugadas increíbles fútbol champions", "deportes momentos épicos"],
+        },
+        "keywords": [
+            "futebol", "football", "soccer", "futbol", "gol", "gols", "goal", "goals", "golaco",
+            "drible", "dribles", "skills", "regate", "neymar", "messi", "ronaldo", "cr7", "mbappe",
+            "vini jr", "ronaldinho", "pele", "champions", "brasileirao", "libertadores", "selecao",
+            "flamengo", "corinthians", "palmeiras", "sao paulo", "gremio", "cruzeiro", "santos",
+            "futsal", "goleiro", "goalkeeper", "penalti", "falta", "estadio", "esporte", "sport",
+            "sports", "basquete", "nba", "volei", "tenis", "ufc", "mma", "boxe", "atletismo", "olimpiadas",
+        ],
+        "exclude_keywords": ["receita", "maquiagem", "skincare", "pregacao"],
+    },
+    "carros": {
+        "label": "Carros, Motos & Superesportivos",
+        "category": "Esportes & Motores",
+        "hashtags": ["carros", "supercarros", "motos", "automobilismo", "drift"],
+        "hashtags_by_lang": {
+            "pt": ["carros", "supercarros", "motos", "drift", "carrosrebaixados", "motovlog", "porsche", "ferrari", "f1", "tuning", "oficina"],
+            "en": ["supercars", "cars", "motorcycles", "drift", "porsche", "ferrari", "lamborghini", "jdm", "f1", "carspotting", "exhaustsound"],
+            "es": ["autos", "superdeportivos", "motos", "drift", "coches", "ferrari", "porsche", "tuning", "formula1"],
+        },
+        "dm_queries": {
+            "pt": ["supercarros ronco motor aceleração", "carros esportivos drift tuning", "motos esportivas alta cilindrada", "carros clássicos restauração oficina"],
+            "en": ["supercars exhaust sound acceleration", "drift jdm sports cars 4k", "superbike motorcycle racing", "classic car restoration"],
+            "es": ["superdeportivos sonido motor aceleración", "autos deportivos drift tuning", "motos deportivas velocidad"],
+        },
+        "keywords": [
+            "carro", "carros", "car", "cars", "auto", "autos", "coche", "supercarro", "supercar",
+            "moto", "motos", "motorcycle", "superbike", "motovlog", "ferrari", "lamborghini", "porsche",
+            "bugatti", "mclaren", "bmw", "mercedes", "audi", "mustang", "camaro", "gtr", "supra",
+            "skyline", "jdm", "drift", "turbo", "v8", "v10", "v12", "motor", "engine", "ronco",
+            "exhaust", "aceleracao", "velocidade", "f1", "formula 1", "corrida", "racing", "pista",
+            "tuning", "oficina", "mecanica", "restauracao", "ducati", "kawasaki", "yamaha", "honda",
+            "harley", "rebaixado", "som automotivo", "pickup", "4x4", "offroad",
+        ],
+        "exclude_keywords": ["receita", "maquiagem", "pregacao", "minecraft", "roblox"],
+    },
+    "gaming": {
+        "label": "Gaming & Clips",
+        "category": "Esportes & Motores",
+        "hashtags": ["gamingbr", "jogos", "clipsbr", "freefire", "minecraft"],
+        "hashtags_by_lang": {
+            "pt": ["gamingbr", "jogos", "clipsbr", "freefire", "minecraftbr", "gtarp", "valorantbr", "fortnitebr", "gamerbr", "jogadas"],
+            "en": ["gamingclips", "gamingshorts", "epicgaming", "minecraftshorts", "valorantclips", "fortniteclips", "gtaclips", "proplays"],
+            "es": ["gamingespañol", "videojuegos", "clipsgaming", "minecraft", "freefirelatam", "fortnite", "jugadasepicas"],
+        },
+        "dm_queries": {
+            "pt": ["jogos gameplay melhores jogadas", "clips gamer brasil pro play", "minecraft gta rp valorant clips", "fortnite free fire highlights"],
+            "en": ["epic gaming clips pro plays", "minecraft valorant fortnite highlights", "gta gaming funny moments", "fps esports clutch"],
+            "es": ["videojuegos gameplay mejores jugadas", "clips gaming minecraft fortnite", "trucos videojuegos highlights"],
+        },
+        "keywords": [
+            "game", "games", "gaming", "gamer", "gameplay", "jogo", "jogos", "videojuego", "jogada",
+            "clutch", "ace", "kill", "kills", "headshot", "minecraft", "fortnite", "valorant", "cs2",
+            "csgo", "gta", "gta rp", "freefire", "free fire", "roblox", "warzone", "cod", "fifa",
+            "ea fc", "lol", "league of legends", "elden ring", "god of war", "zelda", "mario",
+            "playstation", "xbox", "nintendo", "steam", "esports", "streamer", "twitch", "speedrun",
+            "boss", "pvp", "fps", "rpg", "pro player", "highlight",
+        ],
+        "exclude_keywords": ["receita", "maquiagem", "pregacao"],
     },
 }
+
+
+def _normalize_text(text: str) -> str:
+    """Normaliza texto para lowercase sem acentos e sem pontuação ruidosa."""
+    nfkd = unicodedata.normalize("NFKD", (text or "").strip().lower())
+    ascii_only = "".join(c for c in nfkd if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9\s]", " ", ascii_only)
+
+
+def _keyword_in_text(kw: str, norm_text: str, tokens: set[str]) -> bool:
+    """Verifica presença precisa de palavra-chave ou frase sem falsos positivos em palavras curtas."""
+    k = _normalize_text(kw).strip()
+    if not k:
+        return False
+    if " " in k:
+        return f" {k} " in f" {norm_text} "
+    if len(k) <= 3:
+        return k in tokens
+    if k in tokens:
+        return True
+    # Permite correspondência de prefixo/radical para termos >= 4 chars (ex.: 'motivac', 'receita' -> 'receitas')
+    return any(t.startswith(k) for t in tokens)
+
+
+def _score_niche_relevance(
+    item: dict[str, Any],
+    niche_info: dict[str, Any],
+    custom_query: str = "",
+) -> int:
+    """Retorna pontuação semântica (-100 se bloqueado por exclude_keywords, ou 0..100)."""
+    title = str(item.get("title") or "")
+    channel = str(item.get("channel") or "")
+    norm_title = _normalize_text(title)
+    norm_chan = _normalize_text(channel)
+    norm_all = f"{norm_title} {norm_chan}".strip()
+    title_tokens = set(norm_title.split())
+    chan_tokens = set(norm_chan.split())
+    all_tokens = title_tokens | chan_tokens
+
+    # 1. Bloqueio explícito de conteúdo fora do nicho (exclude_keywords)
+    for bad in niche_info.get("exclude_keywords") or []:
+        if _keyword_in_text(bad, norm_title, title_tokens):
+            return -100
+
+    score = 0
+
+    # 2. Se o usuário digitou busca personalizada, valoriza muito termos da busca
+    q_norm = _normalize_text(custom_query)
+    q_words = [w for w in q_norm.split() if len(w) >= 3 and w not in ("shorts", "video", "videos", "reels", "viral")]
+    if q_words:
+        q_hits = sum(1 for w in q_words if _keyword_in_text(w, norm_all, all_tokens))
+        if q_hits > 0:
+            score += min(65, 35 + q_hits * 18)
+
+    # 3. Termos positivos oficiais do nicho + hashtags
+    pos_terms: list[str] = list(niche_info.get("keywords") or [])
+    pos_terms.extend(niche_info.get("hashtags") or [])
+    for lang_tags in (niche_info.get("hashtags_by_lang") or {}).values():
+        pos_terms.extend(lang_tags or [])
+
+    matched_title = 0
+    matched_chan = 0
+    seen_kw: set[str] = set()
+    for kw in pos_terms:
+        k_norm = _normalize_text(kw).strip()
+        if not k_norm or k_norm in seen_kw:
+            continue
+        seen_kw.add(k_norm)
+        if _keyword_in_text(k_norm, norm_title, title_tokens):
+            matched_title += 1
+        elif _keyword_in_text(k_norm, norm_chan, chan_tokens):
+            matched_chan += 1
+
+    if matched_title > 0:
+        score += min(70, 35 + (matched_title - 1) * 15)
+    if matched_chan > 0:
+        score += min(30, 20 + (matched_chan - 1) * 8)
+
+    return min(100, score)
+
+
+def _infer_orientation(item: dict[str, Any]) -> str:
+    """Infere orientação '9:16' ou '16:9' a partir de dimensões, URL, tags e plataforma."""
+    title = str(item.get("title") or "").lower()
+    url = str(item.get("url") or "").lower()
+    plat = str(item.get("platform") or "").lower()
+
+    # Títulos explicitamente marcados como #shorts / #shortsfeed / #reels são verticais 9:16 em qualquer plataforma
+    if "/shorts/" in url or plat == "tiktok" or any(
+        tag in title for tag in ("#shorts", "#shortsfeed", "#short ", "#reels", "#tiktok")
+    ):
+        return "9:16"
+
+    explicit = str(item.get("orientation") or "").strip()
+    if explicit in ("9:16", "16:9"):
+        return explicit
+
+    w = int(item.get("width") or 0)
+    h = int(item.get("height") or 0)
+    if w > 0 and h > 0:
+        return "9:16" if h > w else "16:9"
+
+    if plat == "youtube":
+        if " shorts" in title:
+            return "9:16"
+        if "/watch?v=" in url:
+            return "16:9"
+        return "9:16"
+    if plat in ("instagram", "facebook") and ("/reel/" in url or "/reels/" in url):
+        return "9:16"
+    if plat in ("dailymotion", "vimeo", "odysee", "bilibili", "archive", "twitch"):
+        return "16:9"
+    return "9:16"
 
 
 def _niche_hashtags(niche_info: dict[str, Any], language: str) -> list[str]:
@@ -253,16 +812,15 @@ def _niche_hashtags(niche_info: dict[str, Any], language: str) -> list[str]:
     if lang == "all":
         merged = []
         for k in ("pt", "en", "es"):
-            merged.extend((by_lang.get(k) or [])[:1])
+            merged.extend((by_lang.get(k) or [])[:2])
         return merged or niche_info["hashtags"]
     return by_lang.get(lang) or niche_info["hashtags"]
 
 
 def _title_matches_language(title: str, language: str) -> bool:
-    """Filtro suave de idioma para rejeitar scripts não-latinos (ex.: tailandês/árabe/cirílico) quando buscando PT/EN/ES."""
+    """Filtro suave de idioma para rejeitar scripts não-latinos (ex.: tailandês/árabe/cirílico/chinês) quando buscando PT/EN/ES."""
     if not title or language == "all":
         return True
-    # Rejeita títulos com caracteres não-latinos dominantes (ex.: tailandês, hindi, cirílico, árabe)
     non_latin = sum(1 for ch in title if ord(ch) > 0x024F and not (0x2000 <= ord(ch) <= 0x1FFFF))
     if non_latin >= 3:
         return False
@@ -276,17 +834,19 @@ def _slugify_hashtag(text: str) -> str:
 
 
 def compute_viral_score(views: int, duration: float | None, is_short_feed: bool = False) -> int:
-    """Pontuação 0..99 combinando alcance (views) e formato curto ideal."""
+    """Pontuação 0..99 combinando alcance real (views) e formato ideal."""
     v = max(0, int(views or 0))
-    view_pts = min(74.0, math.log10(v + 10) * 11.2) if v > 0 else 28.0
+    view_pts = min(75.0, math.log10(v + 10) * 11.4) if v > 0 else 22.0
     if is_short_feed and not duration:
-        dur_pts = 24.0
+        dur_pts = 23.0
     else:
         dur = float(duration or 0.0)
         if 8.0 <= dur <= 75.0:
-            dur_pts = 25.0
+            dur_pts = 24.0
         elif 5.0 <= dur <= 120.0:
             dur_pts = 17.0
+        elif 120.0 < dur <= 360.0:
+            dur_pts = 13.0
         elif dur > 0:
             dur_pts = 9.0
         else:
@@ -294,7 +854,12 @@ def compute_viral_score(views: int, duration: float | None, is_short_feed: bool 
     return max(10, min(99, int(round(view_pts + dur_pts))))
 
 
-def _fetch_yt_playlist_flat(url: str, limit: int, is_short_feed: bool = True) -> list[dict[str, Any]]:
+def _fetch_yt_playlist_flat(
+    url: str,
+    limit: int,
+    is_short_feed: bool = True,
+    forced_orientation: str | None = None,
+) -> list[dict[str, Any]]:
     import yt_dlp
 
     opts = {
@@ -316,8 +881,8 @@ def _fetch_yt_playlist_flat(url: str, limit: int, is_short_feed: bool = True) ->
         if not e or not e.get("id"):
             continue
         vid_id = str(e["id"])
-        raw_url = e.get("url") or f"https://www.youtube.com/shorts/{vid_id}"
-        if not str(raw_url).startswith("http"):
+        raw_url = str(e.get("url") or "")
+        if not raw_url.startswith("http"):
             raw_url = (
                 f"https://www.youtube.com/shorts/{vid_id}"
                 if is_short_feed
@@ -327,18 +892,30 @@ def _fetch_yt_playlist_flat(url: str, limit: int, is_short_feed: bool = True) ->
         views = int(e.get("view_count") or 0)
         thumbs = e.get("thumbnails") or []
         thumb = thumbs[-1].get("url") if thumbs else f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
-        title = str(e.get("title") or "").strip() or f"Short Viral #{vid_id[:6]}"
+        title = str(e.get("title") or "").strip() or f"Vídeo Viral #{vid_id[:6]}"
+
+        # Detecta orientação real do item do YouTube
+        if forced_orientation in ("9:16", "16:9"):
+            orient = forced_orientation
+        elif is_short_feed or "/shorts/" in raw_url.lower():
+            orient = "9:16"
+        elif any(t in title.lower() for t in ("#shorts", "#short", "#reels")):
+            orient = "9:16"
+        else:
+            orient = "16:9"
+
         out.append(
             {
                 "id": f"yt_{vid_id}",
                 "platform": "youtube",
+                "orientation": orient,
                 "title": title,
                 "url": raw_url,
-                "channel": str(e.get("channel") or e.get("uploader") or "YouTube Shorts"),
+                "channel": str(e.get("channel") or e.get("uploader") or ("YouTube Shorts" if orient == "9:16" else "YouTube")),
                 "duration": int(dur) if dur else None,
                 "views": views,
                 "thumbnail": thumb,
-                "viral_score": compute_viral_score(views, dur, is_short_feed=is_short_feed),
+                "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
             }
         )
     return out
@@ -352,56 +929,105 @@ def search_youtube_shorts(
     language: str = "pt",
     period: str = "week",
     page: int = 1,
+    orientation: str = "9:16",
+    sort_by: str = "views",
 ) -> list[dict[str, Any]]:
-    """Busca em paralelo em múltiplos feeds nativos de YouTube Shorts (#hashtag/shorts) + busca curta
-    com rotação real de sub-hashtags e filtro de período para variar os vídeos a cada busca."""
+    """Busca em paralelo no YouTube suportando 9:16 (Shorts verticais), 16:9 (Horizontal) ou Todos,
+    incluindo ordenação nativa por contagem de visualizações (sp=CAM...) para trazer os mais vistos primeiro."""
     niche_info = NICHES.get(niche, NICHES["memes"])
     lang_tags = list(_niche_hashtags(niche_info, language))
     dm_map = niche_info.get("dm_queries") or {}
     lang_key = (language or "pt").lower()
     lang_queries = list(dm_map.get(lang_key) or dm_map.get("pt") or [niche])
 
-    # Rotaciona o subconjunto de hashtags conforme a página/rodada (+ embaralhamento leve)
     rot_offset = ((max(1, int(page)) - 1) * 3) % max(1, len(lang_tags))
     rotated_tags = lang_tags[rot_offset:] + lang_tags[:rot_offset]
     chosen_tags = rotated_tags[:3]
     if len(rotated_tags) > 3:
-        chosen_tags.append(random.choice(rotated_tags[3:]))
+        chosen_tags.append(rotated_tags[3])
 
-    # Filtros YouTube de busca curta (<4 min) combinados com período (dia/semana/mês)
-    yt_sp_by_period = {
-        "day": "EgQIAhAB",      # Hoje + vídeo curto
-        "week": "EgQIAxAB",     # Esta semana + vídeo curto
-        "month": "EgQIBBAB",    # Este mês + vídeo curto
-        "trending": "EgIYAQ%253D%253D",  # Curto (<4min) relevância/alta
+    sub_q1 = lang_queries[(max(1, int(page)) - 1) % len(lang_queries)]
+    sub_q2 = lang_queries[max(1, int(page)) % len(lang_queries)]
+
+    # Códigos SP oficiais do YouTube (codificação simples %3D, nunca dupla %253D):
+    # Sort=Views + Video + Short(<4m) = CAMSBBABGAE%3D
+    # Sort=Relevance + Video + Short(<4m) = EgQQARgB
+    # Sort=Views + Video = CAMSAhAB
+    sp_views_short = "CAMSBBABGAE%3D"
+    sp_rel_short = "EgQQARgB"
+    sp_views_video = "CAMSAhAB"
+
+    yt_short_sp_by_period = {
+        "day": "EgQIAhAB",         # Hoje + curto (<4min)
+        "week": "EgQIAxAB",        # Esta semana + curto (<4min)
+        "month": "EgQIBBAB",       # Este mês + curto (<4min)
+        "trending": sp_views_short,
     }
-    sp_code = yt_sp_by_period.get(period, "EgQIAxAB")
-    if page % 2 == 0:
-        sp_code = "EgIYAQ%253D%253D"
+    yt_wide_sp_by_period = {
+        "day": "EgIIAg%3D%3D",     # Hoje
+        "week": "EgIIAw%3D%3D",    # Esta semana
+        "month": "EgIIBA%3D%3D",   # Este mês
+        "trending": sp_views_video,
+    }
 
-    tasks: list[tuple[str, int, bool]] = []
+    sp_short = yt_short_sp_by_period.get(period, "EgQIAxAB")
+    sp_wide = yt_wide_sp_by_period.get(period, "EgIIAw%3D%3D")
+    orient = (orientation or "9:16").strip()
     custom = (query or "").strip()
-    if custom:
-        slug = _slugify_hashtag(custom.replace("shorts", ""))
-        if slug:
-            tasks.append((f"https://www.youtube.com/hashtag/{slug}/shorts", max(28, limit), True))
-        q_enc = quote_plus(f"{custom} shorts")
-        tasks.append((f"https://www.youtube.com/results?search_query={q_enc}&sp={sp_code}", 28, False))
-        # Segunda variação da busca com um sub-termo do nicho
-        q_var = quote_plus(f"{custom} {chosen_tags[0]}")
-        tasks.append((f"https://www.youtube.com/results?search_query={q_var}&sp=EgIYAQ%253D%253D", 22, False))
+
+    # Cada tarefa: (url, fetch_limit, is_short_feed, forced_orientation)
+    tasks: list[tuple[str, int, bool, str | None]] = []
+    pool_per_task = max(24, min(45, math.ceil(limit * 0.75)))
+
+    if orient == "16:9":
+        # Modo Horizontal 16:9: vídeos widescreen ordenados por Mais Vistos (sp=CAMSAhAB) + período
+        if custom:
+            q_main = quote_plus(f"{custom} -shorts")
+            tasks.append((f"https://www.youtube.com/results?search_query={q_main}&sp={sp_views_video}", pool_per_task, False, "16:9"))
+            tasks.append((f"https://www.youtube.com/results?search_query={q_main}&sp={sp_wide}", pool_per_task, False, "16:9"))
+            q_alt = quote_plus(f"{custom} {sub_q1} -shorts")
+            tasks.append((f"https://www.youtube.com/results?search_query={q_alt}&sp={sp_views_short}", 22, False, "16:9"))
+        else:
+            q1 = quote_plus(f"{sub_q1} -shorts")
+            q2 = quote_plus(f"{sub_q2} -shorts")
+            tasks.append((f"https://www.youtube.com/results?search_query={q1}&sp={sp_views_video}", pool_per_task, False, "16:9"))
+            tasks.append((f"https://www.youtube.com/results?search_query={q1}&sp={sp_views_short}", pool_per_task, False, "16:9"))
+            tasks.append((f"https://www.youtube.com/results?search_query={q2}&sp={sp_views_video}", pool_per_task, False, "16:9"))
+            tasks.append((f"https://www.youtube.com/results?search_query={q2}&sp={sp_wide}", 24, False, "16:9"))
+    elif orient == "9:16":
+        # Modo Vertical 9:16 (Reels/Shorts): combina buscas de Curtos ordenadas por MAIS VISTOS (com views reais!) + feeds nativos #hashtag/shorts
+        if custom:
+            slug = _slugify_hashtag(custom.replace("shorts", ""))
+            if slug:
+                tasks.append((f"https://www.youtube.com/hashtag/{slug}/shorts", max(24, limit), True, "9:16"))
+            q_enc = quote_plus(f"{custom} #shorts")
+            tasks.append((f"https://www.youtube.com/results?search_query={q_enc}&sp={sp_views_short}", pool_per_task, False, None))
+            tasks.append((f"https://www.youtube.com/results?search_query={q_enc}&sp={sp_rel_short}", pool_per_task, False, None))
+            tasks.append((f"https://www.youtube.com/results?search_query={q_enc}&sp={sp_short}", 22, False, None))
+        else:
+            # 2 feeds nativos de hashtag no idioma escolhido + 3 buscas com views reais ordenadas por Mais Vistos / Relevância!
+            for tag in chosen_tags[:2]:
+                tasks.append((f"https://www.youtube.com/hashtag/{tag}/shorts", max(18, math.ceil(limit * 0.45)), True, "9:16"))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(sub_q1 + ' #shorts')}&sp={sp_views_short}", pool_per_task, False, None))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(sub_q2 + ' #shorts')}&sp={sp_views_short}", pool_per_task, False, None))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(sub_q1 + ' shorts')}&sp={sp_rel_short}", 24, False, None))
     else:
-        per_tag = max(16, math.ceil(limit / 3) + 6)
-        for tag in chosen_tags[:3]:
-            tasks.append((f"https://www.youtube.com/hashtag/{tag}/shorts", per_tag, True))
-        # Também roda 1 busca dinâmica com sub-tema rotativo do nicho para trazer vídeos novos fora do topo fixo!
-        sub_q = lang_queries[(max(1, int(page)) - 1) % len(lang_queries)]
-        q_enc = quote_plus(f"{sub_q} #shorts")
-        tasks.append((f"https://www.youtube.com/results?search_query={q_enc}&sp={sp_code}", 24, False))
+        # Modo Todos (9:16 + 16:9 misturados, ambos com views reais)
+        if custom:
+            slug = _slugify_hashtag(custom.replace("shorts", ""))
+            if slug:
+                tasks.append((f"https://www.youtube.com/hashtag/{slug}/shorts", 20, True, "9:16"))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(custom + ' #shorts')}&sp={sp_views_short}", 24, False, None))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(custom + ' -shorts')}&sp={sp_views_video}", 24, False, "16:9"))
+        else:
+            for tag in chosen_tags[:2]:
+                tasks.append((f"https://www.youtube.com/hashtag/{tag}/shorts", 18, True, "9:16"))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(sub_q1 + ' #shorts')}&sp={sp_views_short}", 24, False, None))
+            tasks.append((f"https://www.youtube.com/results?search_query={quote_plus(sub_q1 + ' -shorts')}&sp={sp_views_video}", 24, False, "16:9"))
 
     all_items: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as ex:
-        futures = [ex.submit(_fetch_yt_playlist_flat, u, lim, is_sh) for u, lim, is_sh in tasks]
+    with ThreadPoolExecutor(max_workers=min(5, len(tasks))) as ex:
+        futures = [ex.submit(_fetch_yt_playlist_flat, u, lim, is_sh, f_or) for u, lim, is_sh, f_or in tasks]
         for fut in futures:
             all_items.extend(fut.result())
 
@@ -412,12 +1038,33 @@ def search_youtube_shorts(
             continue
         if not _title_matches_language(item.get("title", ""), language):
             continue
+
+        item_url = str(item.get("url") or "").lower()
+        item_title = str(item.get("title") or "").lower()
+        if orient == "9:16":
+            is_vert = (
+                item.get("orientation") == "9:16"
+                or "/shorts/" in item_url
+                or any(t in item_title for t in ("#shorts", "#short", "#reels", "#tiktok"))
+                or (dur is not None and 4 <= float(dur) <= 62)
+            )
+            if not is_vert:
+                continue
+            item["orientation"] = "9:16"
+        elif orient == "16:9":
+            if "/shorts/" in item_url or any(t in item_title for t in ("#shorts", "#shortsfeed", "#short ", "#reels")):
+                continue
+            item["orientation"] = "16:9"
+
         item["language"] = language
         if item["id"] not in seen or item["views"] > seen[item["id"]]["views"]:
             seen[item["id"]] = item
 
-    ranked = sorted(seen.values(), key=lambda r: (r["viral_score"], r["views"]), reverse=True)
-    return ranked[: max(limit, 50)]
+    if sort_by == "views":
+        ranked = sorted(seen.values(), key=lambda r: (r["views"], r["viral_score"]), reverse=True)
+    else:
+        ranked = sorted(seen.values(), key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    return ranked[: max(limit * 2, 80)]
 
 
 def search_dailymotion_videos(
@@ -429,7 +1076,7 @@ def search_dailymotion_videos(
     language: str = "pt",
     page: int = 1,
 ) -> list[dict[str, Any]]:
-    """Busca vídeos curtos na API pública oficial do Dailymotion com rotação de termos e paginação real."""
+    """Busca vídeos na API pública oficial do Dailymotion com detecção de orientação (aspect_ratio)."""
     niche_info = NICHES.get(niche, NICHES["memes"])
     dm_map = niche_info.get("dm_queries") or niche_info.get("dm_query") or {}
     lang = (language or "pt").lower()
@@ -445,18 +1092,16 @@ def search_dailymotion_videos(
         "day": "visited-today",
         "week": "visited-week",
         "month": "visited-month",
-        "trending": "trending",
+        "trending": "visited",
     }
     sort = sort_map.get(period, "visited-week")
-    if p_idx > 1 and p_idx % 2 == 0:
-        sort = "recent" if period in ("day", "week") else "trending"
-    shorter_min = max(1, math.ceil(max_duration / 60)) if max_duration > 0 else 5
+    shorter_min = max(1, math.ceil(max_duration / 60)) if max_duration > 0 else 15
 
     params: dict[str, Any] = {
         "search": q,
         "shorter_than": shorter_min,
-        "fields": "id,title,url,duration,views_total,thumbnail_360_url,owner.screenname",
-        "limit": min(30, max(12, limit)),
+        "fields": "id,title,url,duration,views_total,thumbnail_360_url,owner.screenname,aspect_ratio",
+        "limit": min(35, max(16, limit)),
         "page": dm_page,
         "sort": sort,
     }
@@ -475,10 +1120,13 @@ def search_dailymotion_videos(
         if max_duration > 0 and dur > max_duration:
             continue
         views = int(v.get("views_total") or 0)
+        ar = float(v.get("aspect_ratio") or 1.77)
+        orient = "9:16" if ar < 0.85 else "16:9"
         out.append(
             {
                 "id": f"dm_{v['id']}",
                 "platform": "dailymotion",
+                "orientation": orient,
                 "language": lang,
                 "title": str(v.get("title") or "Vídeo Dailymotion").strip(),
                 "url": str(v.get("url") or f"https://www.dailymotion.com/video/{v['id']}"),
@@ -486,12 +1134,11 @@ def search_dailymotion_videos(
                 "duration": dur,
                 "views": views,
                 "thumbnail": str(v.get("thumbnail_360_url") or ""),
-                "viral_score": compute_viral_score(views, dur),
+                "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
-
 
 
 def detect_platform(url: str) -> str:
@@ -580,6 +1227,9 @@ def search_odysee_videos(
         title = str(val.get("title") or c.get("name") or "Vídeo Odysee").strip()
         if not _title_matches_language(title, language):
             continue
+        w = int(vid_info.get("width") or 0)
+        h = int(vid_info.get("height") or 0)
+        orient = "9:16" if (w > 0 and h > w) else "16:9"
         thumb = str(((val.get("thumbnail") or {}).get("url")) or "")
         canon = str(c.get("canonical_url") or "")
         if canon.startswith("lbry://"):
@@ -593,6 +1243,7 @@ def search_odysee_videos(
             {
                 "id": f"od_{c.get('claim_id', '')[:12]}",
                 "platform": "odysee",
+                "orientation": orient,
                 "language": language,
                 "title": title,
                 "url": vid_url,
@@ -600,12 +1251,11 @@ def search_odysee_videos(
                 "duration": dur,
                 "views": views,
                 "thumbnail": thumb,
-                "viral_score": compute_viral_score(views, dur),
+                "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
-
 
 
 VIMEO_CHANNELS_BY_NICHE: dict[str, list[str]] = {
@@ -619,6 +1269,13 @@ VIMEO_CHANNELS_BY_NICHE: dict[str, list[str]] = {
     "series": ["shortoftheweek", "comedy", "staffpicks"],
     "curiosidades": ["documentary", "staffpicks", "animation"],
     "gaming": ["animation", "staffpicks", "comedy"],
+    "viagens": ["travel", "staffpicks", "documentary"],
+    "natureza": ["documentary", "travel", "staffpicks"],
+    "musica": ["musicvideos", "staffpicks"],
+    "futebol": ["sports", "staffpicks"],
+    "carros": ["sports", "staffpicks"],
+    "beleza": ["fashion", "staffpicks"],
+    "historia": ["documentary", "staffpicks"],
 }
 
 
@@ -631,11 +1288,10 @@ def search_vimeo_videos(
     page: int = 1,
 ) -> list[dict[str, Any]]:
     """Busca vídeos públicos de alta qualidade nos canais do Vimeo (API v2 pública, sem chave)."""
-    chans = VIMEO_CHANNELS_BY_NICHE.get(niche, ["staffpicks", "comedy"])
+    chans = VIMEO_CHANNELS_BY_NICHE.get(niche, ["staffpicks", "documentary"])
     p_idx = max(1, int(page))
     channel = chans[(p_idx - 1) % len(chans)]
-    v_page = 1 + ((p_idx - 1) // len(chans))
-    v_page = min(v_page, 3)
+    v_page = min(3, 1 + ((p_idx - 1) // len(chans)))
 
     hdr = {"User-Agent": "ClipForgeStudio/2.0 (+local)"}
     r = httpx.get(
@@ -653,7 +1309,6 @@ def search_vimeo_videos(
         dur = int(v.get("duration") or 0)
         if dur <= 3:
             continue
-        # Vimeo tem muitos curtas de 1-3 min; se max_duration <= 90, relaxa até 180s para não voltar vazio
         cap_dur = max(max_duration, 180) if max_duration > 0 else 0
         if cap_dur > 0 and dur > cap_dur:
             continue
@@ -662,10 +1317,14 @@ def search_vimeo_videos(
         if q_low and q_low not in title.lower() and q_low not in desc:
             continue
         views = int(v.get("stats_number_of_plays") or 0)
+        w = int(v.get("width") or 0)
+        h = int(v.get("height") or 0)
+        orient = "9:16" if (w > 0 and h > w) else "16:9"
         out.append(
             {
                 "id": f"vm_{v.get('id')}",
                 "platform": "vimeo",
+                "orientation": orient,
                 "language": language,
                 "title": title,
                 "url": str(v.get("url") or f"https://vimeo.com/{v.get('id')}"),
@@ -673,25 +1332,29 @@ def search_vimeo_videos(
                 "duration": dur,
                 "views": views,
                 "thumbnail": str(v.get("thumbnail_large") or v.get("thumbnail_medium") or ""),
-                "viral_score": compute_viral_score(views, dur),
+                "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
 
 
-
 BILIBILI_RID_BY_NICHE: dict[str, int] = {
-    "memes": 138,         # Funny / Humor
-    "receitas": 211,      # Food / Culinária
-    "tecnologia": 188,    # Tech
-    "motivacional": 36,   # Knowledge
-    "anime": 1,           # Douga / Anime
-    "religiao": 36,       # Knowledge / Culture
-    "filmes": 181,        # Cinephile / Movies
-    "series": 181,        # Movies & Series
-    "curiosidades": 36,   # Knowledge / Science
-    "gaming": 4,          # Games
+    "memes": 138,
+    "receitas": 211,
+    "tecnologia": 188,
+    "motivacional": 36,
+    "anime": 1,
+    "religiao": 36,
+    "filmes": 181,
+    "series": 181,
+    "curiosidades": 36,
+    "gaming": 4,
+    "musica": 3,
+    "futebol": 234,
+    "carros": 223,
+    "pets": 217,
+    "beleza": 155,
 }
 
 
@@ -740,7 +1403,6 @@ def search_bilibili_videos(
         dur = int(v.get("duration") or 0)
         if dur <= 3:
             continue
-        # Bilibili tem muitos vídeos visuais entre 30s e 3 min
         cap_dur = max(max_duration, 180) if max_duration > 0 else 0
         if cap_dur > 0 and dur > cap_dur:
             continue
@@ -748,10 +1410,15 @@ def search_bilibili_videos(
         views = int(stat.get("view") or 0)
         pic = str(v.get("pic") or "").replace("http://", "https://")
         owner = (v.get("owner") or {}).get("name") or "Bilibili"
+        dim = v.get("dimension") or {}
+        w = int(dim.get("width") or 0)
+        h = int(dim.get("height") or 0)
+        orient = "9:16" if (w > 0 and h > w) else "16:9"
         out.append(
             {
                 "id": f"bi_{bvid}",
                 "platform": "bilibili",
+                "orientation": orient,
                 "language": "all",
                 "title": str(v.get("title") or bvid).strip(),
                 "url": f"https://www.bilibili.com/video/{bvid}",
@@ -759,12 +1426,11 @@ def search_bilibili_videos(
                 "duration": dur,
                 "views": views,
                 "thumbnail": pic,
-                "viral_score": compute_viral_score(views, dur),
+                "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
-
 
 
 def search_tiktok_hashtags(
@@ -776,7 +1442,7 @@ def search_tiktok_hashtags(
     page: int = 1,
     respect_cooldown: bool = True,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Busca vídeos no TikTok por #hashtag com proteção de cooldown por hashtag e cache local."""
+    """Busca vídeos verticais 9:16 no TikTok por #hashtag com proteção de cooldown e cache local."""
     import yt_dlp
 
     settings = load_settings()
@@ -808,6 +1474,8 @@ def search_tiktok_hashtags(
             if elapsed < cooldown_min:
                 rem = max(1, int(round(cooldown_min - elapsed)))
                 cached_items = cache_data.get(tag) or []
+                for ci in cached_items:
+                    ci.setdefault("orientation", "9:16")
                 warnings.append(
                     f"Cooldown TikTok ativo para #{tag} (aguarde ~{rem} min para nova consulta direta — exibindo {len(cached_items)} em cache)."
                 )
@@ -847,6 +1515,7 @@ def search_tiktok_hashtags(
                 {
                     "id": f"tt_{e.get('id') or abs(hash(vid_url))}",
                     "platform": "tiktok",
+                    "orientation": "9:16",
                     "language": language,
                     "title": str(e.get("title") or f"TikTok #{tag}").strip(),
                     "url": vid_url,
@@ -857,7 +1526,7 @@ def search_tiktok_hashtags(
                     "viral_score": compute_viral_score(views, dur, is_short_feed=True),
                 }
             )
-        items.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+        items.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
         cache_data[tag] = items
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(cache_data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -880,15 +1549,22 @@ def search_pexels_videos(
     language: str = "pt",
     page: int = 1,
     api_key: str = "",
+    orientation: str = "9:16",
 ) -> list[dict[str, Any]]:
-    """Busca vídeos verticais 9:16 limpos (sem marca d'água) na API oficial do Pexels."""
+    """Busca vídeos limpos (9:16 portrait ou 16:9 landscape, sem marca d'água) na API oficial do Pexels."""
     key = (api_key or "").strip()
     if not key:
         return []
     q = _niche_query_for_page(niche, "en" if (niche == "viagens" and not (query or "").strip()) else language, query, page)
+    params: dict[str, Any] = {"query": q, "per_page": min(30, max(10, limit)), "page": max(1, int(page))}
+    if orientation == "9:16":
+        params["orientation"] = "portrait"
+    elif orientation == "16:9":
+        params["orientation"] = "landscape"
+
     r = httpx.get(
         "https://api.pexels.com/videos/search",
-        params={"query": q, "orientation": "portrait", "per_page": min(30, max(10, limit)), "page": max(1, int(page))},
+        params=params,
         headers={"Authorization": key},
         timeout=12.0,
     )
@@ -905,21 +1581,28 @@ def search_pexels_videos(
         best = next((f for f in mp4s if int(f.get("height") or 0) <= 1920), mp4s[0] if mp4s else None)
         if not best:
             continue
+        bw = int(best.get("width") or v.get("width") or 0)
+        bh = int(best.get("height") or v.get("height") or 0)
+        if bw > 0 and bh > 0:
+            orient = "9:16" if bh > bw else "16:9"
+        else:
+            orient = "16:9" if orientation == "16:9" else "9:16"
         user = (v.get("user") or {}).get("name") or "Pexels"
         out.append(
             {
                 "id": f"px_{v['id']}",
                 "platform": "pexels",
+                "orientation": orient,
                 "language": language,
                 "license": "royalty_free",
                 "license_label": "Livre Pexels",
-                "title": f"{q.title()} — Vídeo 9:16 por {user}",
+                "title": f"{q.title()} — Vídeo {orient} por {user}",
                 "url": str(best["link"]),
                 "channel": f"Pexels · {user}",
                 "duration": dur,
                 "views": 15000,
                 "thumbnail": str(v.get("image") or ""),
-                "viral_score": compute_viral_score(15000, dur, is_short_feed=True),
+                "viral_score": compute_viral_score(15000, dur, is_short_feed=(orient == "9:16")),
             }
         )
     return out[:limit]
@@ -960,10 +1643,14 @@ def search_pixabay_videos(
         views = int(v.get("views") or 0)
         tags = str(v.get("tags") or q).strip()
         thumb = str(chosen.get("thumbnail") or "")
+        w = int(chosen.get("width") or 0)
+        h = int(chosen.get("height") or 0)
+        orient = "9:16" if (w > 0 and h > w) else "16:9"
         out.append(
             {
                 "id": f"pb_{v['id']}",
                 "platform": "pixabay",
+                "orientation": orient,
                 "language": language,
                 "license": "royalty_free",
                 "license_label": "Livre Pixabay",
@@ -973,20 +1660,22 @@ def search_pixabay_videos(
                 "duration": dur,
                 "views": views,
                 "thumbnail": thumb,
-                "viral_score": compute_viral_score(views, dur),
+                "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
 
 
-
 TWITCH_GAMES_BY_NICHE: dict[str, list[str]] = {
-    "gaming": ["509658", "33214", "516575", "27471", "32982"],  # Just Chatting, Fortnite, Valorant, Minecraft, GTA V
-    "memes": ["509658", "32982"],                               # Just Chatting, GTA V
-    "receitas": ["509667", "509658"],                           # Food & Drink, Just Chatting
-    "tecnologia": ["1469308723", "509658"],                     # Software & Game Dev
-    "anime": ["509658", "513181"],                              # Just Chatting, Genshin
+    "gaming": ["509658", "33214", "516575", "27471", "32982"],
+    "memes": ["509658", "32982"],
+    "receitas": ["509667", "509658"],
+    "tecnologia": ["1469308723", "509658"],
+    "anime": ["509658", "513181"],
+    "futebol": ["518203", "1869092879", "509658"],
+    "musica": ["26936", "509658"],
+    "carros": ["518204", "509658"],
 }
 
 
@@ -1048,6 +1737,7 @@ def search_twitch_clips(
             {
                 "id": f"tw_{c['id']}",
                 "platform": "twitch",
+                "orientation": "16:9",
                 "language": lang or language,
                 "title": title,
                 "url": str(c.get("url") or f"https://clips.twitch.tv/{c['id']}"),
@@ -1058,7 +1748,7 @@ def search_twitch_clips(
                 "viral_score": compute_viral_score(views, dur, is_short_feed=True),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
 
 
@@ -1069,17 +1759,28 @@ def search_youtube_creative_commons(
     max_duration: int = 90,
     language: str = "pt",
     page: int = 1,
+    orientation: str = "9:16",
 ) -> list[dict[str, Any]]:
-    """Busca no YouTube usando o filtro oficial de licença Creative Commons (CC BY) + vídeos curtos."""
+    """Busca no YouTube usando o filtro oficial de licença Creative Commons (CC BY)."""
     q_base = _niche_query_for_page(niche, language, query, page)
-    # EgQQASgB = Curto (<4min) + Creative Commons | EgIwAQ%253D%253D = Creative Commons geral
-    tasks = [
-        (f"https://www.youtube.com/results?search_query={quote_plus(q_base + ' shorts')}&sp=EgQQASgB", max(20, limit), False),
-        (f"https://www.youtube.com/results?search_query={quote_plus(q_base)}&sp=EgIwAQ%253D%253D", max(18, limit), False),
-    ]
+    if orientation == "16:9":
+        tasks = [
+            (f"https://www.youtube.com/results?search_query={quote_plus(q_base + ' -shorts')}&sp=EgIwAQ%3D%3D", max(24, limit), False, "16:9"),
+        ]
+    elif orientation == "9:16":
+        tasks = [
+            (f"https://www.youtube.com/results?search_query={quote_plus(q_base + ' #shorts')}&sp=EgQQASgB", max(24, limit), False, None),
+            (f"https://www.youtube.com/results?search_query={quote_plus(q_base + ' shorts')}&sp=EgIwAQ%3D%3D", max(20, limit), False, None),
+        ]
+    else:
+        tasks = [
+            (f"https://www.youtube.com/results?search_query={quote_plus(q_base + ' #shorts')}&sp=EgQQASgB", max(20, limit), False, None),
+            (f"https://www.youtube.com/results?search_query={quote_plus(q_base)}&sp=EgIwAQ%3D%3D", max(18, limit), False, None),
+        ]
+
     all_items: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        futs = [ex.submit(_fetch_yt_playlist_flat, u, lim, is_sh) for u, lim, is_sh in tasks]
+    with ThreadPoolExecutor(max_workers=len(tasks)) as ex:
+        futs = [ex.submit(_fetch_yt_playlist_flat, u, lim, is_sh, f_or) for u, lim, is_sh, f_or in tasks]
         for f in futs:
             all_items.extend(f.result())
 
@@ -1096,7 +1797,7 @@ def search_youtube_creative_commons(
         if item["id"] not in seen or item["views"] > seen[item["id"]]["views"]:
             seen[item["id"]] = item
 
-    ranked = sorted(seen.values(), key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    ranked = sorted(seen.values(), key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return ranked[:limit]
 
 
@@ -1140,6 +1841,7 @@ def search_archive_videos(
             {
                 "id": f"ar_{ident[:18]}",
                 "platform": "archive",
+                "orientation": "16:9",
                 "language": language,
                 "license": "public_domain",
                 "license_label": "Domínio Público",
@@ -1152,7 +1854,7 @@ def search_archive_videos(
                 "viral_score": compute_viral_score(views, 45),
             }
         )
-    out.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    out.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return out[:limit]
 
 
@@ -1162,8 +1864,7 @@ def fetch_monitored_profiles(
     max_duration: int = 90,
     respect_cooldown: bool = True,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Busca vídeos de perfis/canais monitorados (TikTok @perfis, YouTube @canais/shorts, páginas públicas)
-    respeitando o cooldown configurado em minutos para evitar excesso de requisições."""
+    """Busca vídeos de perfis/canais monitorados respeitando o cooldown em minutos."""
     import yt_dlp
 
     settings = load_settings()
@@ -1230,17 +1931,19 @@ def fetch_monitored_profiles(
                 thumb = thumbs[-1].get("url") if thumbs else ""
                 if not thumb and platform == "youtube" and e.get("id"):
                     thumb = f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg"
+                orient = "9:16" if (platform in ("tiktok", "instagram", "facebook") or "/shorts/" in vid_url.lower()) else "16:9"
                 items.append(
                     {
                         "id": f"mon_{platform}_{e.get('id') or abs(hash(vid_url))}",
                         "platform": platform,
+                        "orientation": orient,
                         "title": str(e.get("title") or src.get("name") or f"Vídeo {platform.upper()}").strip(),
                         "url": vid_url,
                         "channel": str(src.get("name") or e.get("uploader") or platform.upper()),
                         "duration": int(dur) if dur else None,
                         "views": views,
                         "thumbnail": thumb,
-                        "viral_score": compute_viral_score(views, dur, is_short_feed=(platform in ("tiktok", "instagram", "facebook"))),
+                        "viral_score": compute_viral_score(views, dur, is_short_feed=(orient == "9:16")),
                     }
                 )
         except Exception as exc:
@@ -1249,14 +1952,42 @@ def fetch_monitored_profiles(
     if changed:
         update_section("radar", {"monitored_sources": sources})
 
-    items.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
+    items.sort(key=lambda r: (r["views"], r["viral_score"]), reverse=True)
     return items, warnings
+
+
+def _call_youtube_search(
+    niche: str,
+    query: str,
+    limit: int,
+    max_duration: int,
+    language: str,
+    period: str,
+    page: int,
+    orientation: str,
+    sort_by: str,
+) -> list[dict[str, Any]]:
+    """Chama search_youtube_shorts preservando compatibilidade com mocks/testes antigos."""
+    sig = inspect.signature(search_youtube_shorts)
+    kwargs: dict[str, Any] = {
+        "query": query,
+        "limit": limit,
+        "max_duration": max_duration,
+        "language": language,
+        "period": period,
+        "page": page,
+    }
+    if "orientation" in sig.parameters:
+        kwargs["orientation"] = orientation
+    if "sort_by" in sig.parameters:
+        kwargs["sort_by"] = sort_by
+    return search_youtube_shorts(niche, **kwargs)
 
 
 def search_viral_videos(
     niche: str = "memes",
     query: str = "",
-    source: str = "all",  # all | youtube | dailymotion | odysee | vimeo | bilibili | archive | tiktok | pexels | pixabay | twitch | monitored
+    source: str = "all",
     limit: int = 40,
     max_duration: int = 90,
     period: str = "week",
@@ -1265,10 +1996,21 @@ def search_viral_videos(
     safe_copyright_only: bool = False,
     page: int = 1,
     exclude_ids: list[str] | None = None,
+    orientation: str = "9:16",
+    sort_by: str = "views",
+    strict_niche: bool = True,
 ) -> dict[str, Any]:
+    """Busca consolidada no Radar Viral com:
+    - Alternância 9:16 (Vertical Reels/Shorts) vs 16:9 (Horizontal) vs Todos
+    - Filtro semântico preciso por nicho (remove vídeos fora do assunto)
+    - Ordenação por Mais Vistos Primeiro ('views'), Melhor Nota ('viral_score') ou Balanceado ('balanced')
+    """
     niche_info = NICHES.get(niche, NICHES["memes"])
     lang_tags = _niche_hashtags(niche_info, language)
     effective_query = (query or "").strip() or f"#{lang_tags[0]}"
+    orient = orientation if orientation in ("9:16", "16:9", "all") else "9:16"
+    sort_mode = sort_by if sort_by in ("views", "viral_score", "balanced") else "views"
+
     radar_cfg = load_settings().get("radar") or {}
     pexels_key = str(radar_cfg.get("pexels_api_key") or "").strip()
     pixabay_key = str(radar_cfg.get("pixabay_api_key") or "").strip()
@@ -1289,20 +2031,25 @@ def search_viral_videos(
     jobs: list[tuple[str, Any]] = []
 
     if safe_copyright_only:
-        # Modo Seguro (Sem Copyright): YouTube Creative Commons + Pexels + Pixabay + Internet Archive
         if source in ("all", "youtube"):
             jobs.append(
                 (
                     "YouTube Creative Commons",
                     lambda: (
                         search_youtube_creative_commons(
-                            niche, query=query, limit=max(20, int(limit * 0.55)), max_duration=max_duration, language=language, page=page
+                            niche,
+                            query=query,
+                            limit=max(28, int(limit * 0.7)),
+                            max_duration=max_duration,
+                            language=language,
+                            page=page,
+                            orientation=orient,
                         ),
                         [],
                     ),
                 )
             )
-        if source in ("all", "archive"):
+        if source == "archive" or (source == "all" and orient != "9:16"):
             jobs.append(
                 (
                     "Internet Archive",
@@ -1318,7 +2065,14 @@ def search_viral_videos(
                     "Pexels",
                     lambda: (
                         search_pexels_videos(
-                            niche, query=query, limit=max(12, int(limit * 0.35)), max_duration=max_duration, language=language, page=page, api_key=pexels_key
+                            niche,
+                            query=query,
+                            limit=max(14, int(limit * 0.4)),
+                            max_duration=max_duration,
+                            language=language,
+                            page=page,
+                            api_key=pexels_key,
+                            orientation=orient,
                         ),
                         [],
                     ),
@@ -1330,7 +2084,7 @@ def search_viral_videos(
                     "Pixabay",
                     lambda: (
                         search_pixabay_videos(
-                            niche, query=query, limit=max(12, int(limit * 0.35)), max_duration=max_duration, language=language, page=page, api_key=pixabay_key
+                            niche, query=query, limit=max(14, int(limit * 0.4)), max_duration=max_duration, language=language, page=page, api_key=pixabay_key
                         ),
                         [],
                     ),
@@ -1338,25 +2092,35 @@ def search_viral_videos(
             )
         if not pexels_key and not pixabay_key:
             warnings.append(
-                "Dica Modo Seguro: adicione chaves gratuitas do Pexels e/ou Pixabay em Configurações → Fontes do Radar para desbloquear milhares de vídeos 9:16 100% livres de direitos autorais!"
+                "Dica Modo Seguro: adicione chaves gratuitas do Pexels e/ou Pixabay em Configurações → Fontes do Radar para desbloquear milhares de vídeos 9:16 e 16:9 100% livres!"
             )
     else:
         if source in ("youtube", "all"):
-            yt_lim = limit if source == "youtube" else max(18, int(limit * 0.45))
+            # Em 9:16 ou fonte única, busca pool maior do YouTube para ter mais vídeos de altíssimas views após filtro preciso
+            yt_lim = max(limit, 50) if (source == "youtube" or orient == "9:16") else max(28, int(limit * 0.65))
             jobs.append(
                 (
-                    "YouTube Shorts",
+                    "YouTube",
                     lambda: (
-                        search_youtube_shorts(
-                            niche, query=query, limit=yt_lim, max_duration=max_duration, language=language, period=period, page=page
+                        _call_youtube_search(
+                            niche,
+                            query=query,
+                            limit=yt_lim,
+                            max_duration=max_duration,
+                            language=language,
+                            period=period,
+                            page=page,
+                            orientation=orient,
+                            sort_by=sort_mode,
                         ),
                         [],
                     ),
                 )
             )
 
-        if source in ("dailymotion", "all"):
-            dm_lim = limit if source == "dailymotion" else max(8, int(limit * 0.18))
+        # Fontes majoritariamente horizontais (16:9): inclui em 'all' apenas quando orient != '9:16' (ou se usuário escolheu explicitamente a fonte)
+        if source == "dailymotion" or (source == "all" and orient != "9:16"):
+            dm_lim = limit if source == "dailymotion" else max(12, int(limit * 0.3))
             jobs.append(
                 (
                     "Dailymotion",
@@ -1369,8 +2133,8 @@ def search_viral_videos(
                 )
             )
 
-        if source in ("odysee", "all"):
-            od_lim = limit if source == "odysee" else max(8, int(limit * 0.15))
+        if source == "odysee" or (source == "all" and orient == "16:9"):
+            od_lim = limit if source == "odysee" else max(8, int(limit * 0.18))
             jobs.append(
                 (
                     "Odysee",
@@ -1383,8 +2147,8 @@ def search_viral_videos(
                 )
             )
 
-        if source in ("vimeo", "all"):
-            vm_lim = limit if source == "vimeo" else max(6, int(limit * 0.12))
+        if source == "vimeo" or (source == "all" and orient == "16:9"):
+            vm_lim = limit if source == "vimeo" else max(8, int(limit * 0.15))
             jobs.append(
                 (
                     "Vimeo",
@@ -1397,8 +2161,11 @@ def search_viral_videos(
                 )
             )
 
-        if source in ("bilibili", "all"):
-            bi_lim = limit if source == "bilibili" else max(6, int(limit * 0.12))
+        # Bilibili só entra em 'all' se idioma global OU nicho anime/gaming (evita poluição chinesa em nichos PT-BR!)
+        if source == "bilibili" or (
+            source == "all" and orient != "9:16" and (language == "all" or niche in ("anime", "gaming"))
+        ):
+            bi_lim = limit if source == "bilibili" else max(6, int(limit * 0.15))
             jobs.append(
                 (
                     "Bilibili",
@@ -1436,13 +2203,20 @@ def search_viral_videos(
             )
 
         if (source == "pexels" or (source == "all" and pexels_key)) and pexels_key:
-            px_lim = limit if source == "pexels" else max(6, int(limit * 0.15))
+            px_lim = limit if source == "pexels" else max(8, int(limit * 0.2))
             jobs.append(
                 (
                     "Pexels",
                     lambda: (
                         search_pexels_videos(
-                            niche, query=query, limit=px_lim, max_duration=max_duration, language=language, page=page, api_key=pexels_key
+                            niche,
+                            query=query,
+                            limit=px_lim,
+                            max_duration=max_duration,
+                            language=language,
+                            page=page,
+                            api_key=pexels_key,
+                            orientation=orient,
                         ),
                         [],
                     ),
@@ -1450,7 +2224,7 @@ def search_viral_videos(
             )
 
         if (source == "pixabay" or (source == "all" and pixabay_key)) and pixabay_key:
-            pb_lim = limit if source == "pixabay" else max(6, int(limit * 0.15))
+            pb_lim = limit if source == "pixabay" else max(8, int(limit * 0.2))
             jobs.append(
                 (
                     "Pixabay",
@@ -1463,8 +2237,8 @@ def search_viral_videos(
                 )
             )
 
-        if (source == "twitch" or (source == "all" and twitch_id and twitch_sec)) and twitch_id and twitch_sec:
-            tw_lim = limit if source == "twitch" else max(6, int(limit * 0.15))
+        if (source == "twitch" or (source == "all" and orient != "9:16" and twitch_id and twitch_sec)) and twitch_id and twitch_sec:
+            tw_lim = limit if source == "twitch" else max(8, int(limit * 0.2))
             jobs.append(
                 (
                     "Twitch Clips",
@@ -1513,50 +2287,89 @@ def search_viral_videos(
 
     published_urls = get_published_source_urls()
 
+    # 1. Deduplicação + exclusão de já publicados + inferência de orientação e relevância semântica
     dedup: dict[str, dict[str, Any]] = {}
     for it in items:
         norm_u = str(it.get("url") or "").strip().rstrip("/").lower()
-        if norm_u and norm_u in published_urls:
-            continue  # Não traz de volta vídeos que JÁ foram efetivamente publicados
-        dedup[it["url"]] = it
+        if not norm_u or norm_u in published_urls:
+            continue
+        item_copy = dict(it)
+        item_copy["orientation"] = _infer_orientation(item_copy)
+        rel = _score_niche_relevance(item_copy, niche_info, custom_query=query)
+        item_copy["relevance_score"] = rel
+        item_copy["niche_match"] = rel >= 20
+        prev = dedup.get(item_copy["url"])
+        if prev is None or int(item_copy.get("views") or 0) > int(prev.get("views") or 0):
+            dedup[item_copy["url"]] = item_copy
 
-    # Prioriza fortemente vídeos INÉDITOS (não presentes em exclude_ids) e intercala plataformas
+    candidates = list(dedup.values())
+    total_before_filter = len(candidates)
+
+    # 2. Filtro de orientação (9:16 vs 16:9)
+    if orient in ("9:16", "16:9"):
+        orient_matched = [c for c in candidates if c["orientation"] == orient]
+        if orient_matched:
+            candidates = orient_matched
+        elif candidates and source not in ("all", "youtube"):
+            warnings.append(
+                f"A plataforma '{source}' retornou vídeos em formato diferente de {orient}. Troque o formato para '16:9' ou 'Todos' para vê-los."
+            )
+            candidates = []
+
+    # 3. Filtro semântico rigoroso de nicho (remove vídeos fora do assunto!)
+    non_blocked = [c for c in candidates if c["relevance_score"] >= 0]
+    on_topic = [c for c in non_blocked if c["relevance_score"] >= 20]
+
+    filtered_out_count = max(0, total_before_filter - len(on_topic))
+    if strict_niche:
+        if len(on_topic) >= min(5, limit):
+            working = on_topic
+        elif on_topic:
+            # Poucos itens exatos: prioriza os exatos no topo e completa suavemente se necessário
+            working = on_topic + [c for c in non_blocked if c not in on_topic][: max(0, min(6, limit) - len(on_topic))]
+        else:
+            working = non_blocked
+    else:
+        working = non_blocked
+
+    # 4. Separa inéditos vs vistos em rodadas anteriores
     fresh: list[dict[str, Any]] = []
     seen_before: list[dict[str, Any]] = []
-    for it in dedup.values():
+    for it in working:
         if it["id"] in excl or it["url"] in excl:
             seen_before.append(it)
         else:
             fresh.append(it)
 
-    rng = random.Random()
-    if source == "all" and len(fresh) > 4:
-        # Intercala round-robin por plataforma para não ficarem todos do mesmo site agrupados no topo
-        buckets: dict[str, list[dict[str, Any]]] = {}
-        for it in fresh:
-            buckets.setdefault(it.get("platform", "other"), []).append(it)
-        for lst in buckets.values():
-            lst.sort(key=lambda r: (r["viral_score"] + rng.uniform(-6.0, 6.0), r["views"]), reverse=True)
-        plat_keys = list(buckets.keys())
-        rng.shuffle(plat_keys)
-        interleaved: list[dict[str, Any]] = []
-        while any(buckets.values()):
-            for pk in plat_keys:
-                if buckets[pk]:
-                    interleaved.append(buckets[pk].pop(0))
-        fresh = interleaved
-    else:
-        fresh.sort(key=lambda r: (r["viral_score"] + rng.uniform(-6.0, 6.0), r["views"]), reverse=True)
+    # 5. Ordenação determinística sem ruído aleatório: Mais Vistos Primeiro ou Melhor Nota!
+    def _rank_key(r: dict[str, Any]) -> tuple:
+        views = int(r.get("views") or 0)
+        vscore = int(r.get("viral_score") or 0)
+        rel = int(r.get("relevance_score") or 0)
+        is_match = 1 if r.get("niche_match") else 0
+        if sort_mode == "views":
+            return (is_match, views, vscore, rel)
+        if sort_mode == "viral_score":
+            return (is_match, vscore, views, rel)
+        # balanced: combina nota viral + precisão do nicho + views
+        combo = int(round(vscore * 0.65 + rel * 0.35))
+        return (is_match, combo, views)
 
-    seen_before.sort(key=lambda r: (r["viral_score"], r["views"]), reverse=True)
-    combined = fresh + seen_before if len(fresh) < max(8, limit // 2) else fresh
+    fresh.sort(key=_rank_key, reverse=True)
+    seen_before.sort(key=_rank_key, reverse=True)
+
+    combined = fresh + seen_before if len(fresh) < max(6, limit // 2) else fresh
     final_items = combined[:limit]
 
     return {
         "niche": niche,
         "language": language,
+        "orientation": orient,
+        "sort_by": sort_mode,
+        "strict_niche": strict_niche,
         "query": effective_query,
         "page": page,
+        "filtered_out_count": filtered_out_count,
         "fresh_count": len([x for x in final_items if x["id"] not in excl and x["url"] not in excl]),
         "count": len(final_items),
         "items": final_items,
@@ -1580,9 +2393,9 @@ def suggest_niche_queries_ai(
     }
     target_lang = lang_names.get((language or "pt").lower(), "português do Brasil")
     system_prompt = (
-        "Você é especialista em tendências de vídeos curtos virais (Reels, TikTok, Shorts). "
-        f"Gere 5 termos de busca curtos e eficientes em {target_lang} para descobrir vídeos virais "
-        "do nicho solicitado. "
+        "Você é especialista em tendências de vídeos virais (Reels, TikTok, Shorts e YouTube). "
+        f"Gere 5 termos de busca curtos, específicos e de alta retenção em {target_lang} para descobrir vídeos virais "
+        "EXCLUSIVAMENTE do nicho solicitado. "
         'Responda EXCLUSIVAMENTE em JSON: {"queries": ["termo 1", "termo 2", ...]}'
     )
     user_prompt = f"Nicho selecionado: {label} ({niche}) | Idioma obrigatório dos termos: {target_lang}"

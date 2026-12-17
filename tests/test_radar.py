@@ -222,6 +222,60 @@ def test_new_radar_sources_parsers_and_missing_key_warnings(monkeypatch):
         "search_archive_videos",
         lambda *a, **kw: [{"id": "ar_1", "platform": "archive", "license": "public_domain", "license_label": "Domínio Público", "title": "PD Vid", "url": "https://archive.org/details/1", "views": 3000, "viral_score": 75}],
     )
-    safe_res = vr.search_viral_videos(niche="receitas", source="all", safe_copyright_only=True)
+    safe_res = vr.search_viral_videos(niche="receitas", source="all", safe_copyright_only=True, orientation="all")
     assert len(safe_res["items"]) == 2
     assert all(it.get("license") in ("cc_by", "public_domain", "royalty_free") for it in safe_res["items"])
+
+
+def test_radar_christian_niche_and_expanded_categories():
+    r = client.get("/api/radar/niches")
+    assert r.status_code == 200
+    payload = r.json()
+    assert len(payload["categories"]) >= 5
+    niches = {n["id"]: n for n in payload["niches"]}
+    assert len(niches) >= 20
+    assert "Cristã" in niches["religiao"]["label"]
+    assert {"financas", "fitness", "pets", "carros", "futebol", "beleza", "historia", "psicologia", "natureza", "musica"}.issubset(niches.keys())
+
+
+def test_radar_orientation_strict_niche_and_sort_by_views(monkeypatch):
+    import backend.core.viral_radar as vr
+
+    sample_yt = [
+        {"id": "yt_1", "platform": "youtube", "orientation": "9:16", "title": "Oração poderosa de Jesus hoje #shorts", "channel": "Canal Cristão", "url": "https://www.youtube.com/shorts/1", "views": 850_000, "viral_score": 92},
+        {"id": "yt_2", "platform": "youtube", "orientation": "9:16", "title": "Salmo 91 Palavra de Deus #shorts", "channel": "Bíblia Viva", "url": "https://www.youtube.com/shorts/2", "views": 2_400_000, "viral_score": 96},
+        {"id": "yt_3", "platform": "youtube", "orientation": "9:16", "title": "Versículo bíblico do evangelho #shorts", "channel": "Fé Diária", "url": "https://www.youtube.com/shorts/3", "views": 120_000, "viral_score": 98},
+        {"id": "yt_4", "platform": "youtube", "orientation": "9:16", "title": "Pregação cristã que toca a alma #shorts", "channel": "Igreja Brasil", "url": "https://www.youtube.com/shorts/4", "views": 400_000, "viral_score": 90},
+        {"id": "yt_5", "platform": "youtube", "orientation": "9:16", "title": "Louvor e adoração a Cristo #shorts", "channel": "Gospel BR", "url": "https://www.youtube.com/shorts/5", "views": 600_000, "viral_score": 91},
+        # Vídeo fora do nicho (excluído por exclude_keywords)
+        {"id": "yt_bad", "platform": "youtube", "orientation": "9:16", "title": "Fortnite gameplay vitória épica #shorts", "channel": "Gamer", "url": "https://www.youtube.com/shorts/bad", "views": 9_999_999, "viral_score": 99},
+        # Vídeo horizontal 16:9 do mesmo nicho
+        {"id": "yt_wide", "platform": "youtube", "orientation": "16:9", "title": "Estudo bíblico completo do Evangelho de João", "channel": "Bíblia Estudo", "url": "https://www.youtube.com/watch?v=wide1", "views": 1_500_000, "viral_score": 94},
+    ]
+
+    monkeypatch.setattr(vr, "search_youtube_shorts", lambda *a, **kw: list(sample_yt))
+    monkeypatch.setattr(vr, "fetch_monitored_profiles", lambda *a, **kw: ([], []))
+    monkeypatch.setattr(vr, "search_dailymotion_videos", lambda *a, **kw: [])
+    monkeypatch.setattr(vr, "search_odysee_videos", lambda *a, **kw: [])
+    monkeypatch.setattr(vr, "search_vimeo_videos", lambda *a, **kw: [])
+    monkeypatch.setattr(vr, "search_bilibili_videos", lambda *a, **kw: [])
+    monkeypatch.setattr(vr, "load_settings", lambda: {"radar": {}})
+
+    # 1. Modo 9:16 + Ordenado por Mais Vistos + Filtro Preciso ON
+    res_vert = vr.search_viral_videos(niche="religiao", source="all", orientation="9:16", sort_by="views", strict_niche=True, limit=10)
+    ids_vert = [x["id"] for x in res_vert["items"]]
+    assert "yt_bad" not in ids_vert
+    assert "yt_wide" not in ids_vert
+    assert all(x["orientation"] == "9:16" for x in res_vert["items"])
+    # Deve vir estritamente ordenado do maior número de views para o menor
+    assert ids_vert == ["yt_2", "yt_1", "yt_5", "yt_4", "yt_3"]
+
+    # 2. Modo 9:16 + Ordenado por Melhor Pontuação Viral
+    res_score = vr.search_viral_videos(niche="religiao", source="all", orientation="9:16", sort_by="viral_score", strict_niche=True, limit=10)
+    assert res_score["items"][0]["id"] == "yt_3"
+
+    # 3. Modo 16:9 retorna apenas o vídeo horizontal
+    res_wide = vr.search_viral_videos(niche="religiao", source="all", orientation="16:9", sort_by="views", strict_niche=True, limit=10)
+    assert [x["id"] for x in res_wide["items"]] == ["yt_wide"]
+    assert res_wide["items"][0]["orientation"] == "16:9"
+

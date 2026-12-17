@@ -10,6 +10,7 @@ from backend.api.schemas import BatchAdaptRequest, MonitoredSourceIn, RadarSearc
 from backend.core.config import load_settings, update_section
 from backend.core.pipeline import pipeline_manager
 from backend.core.viral_radar import (
+    NICHE_CATEGORIES,
     NICHES,
     detect_platform,
     search_viral_videos,
@@ -22,10 +23,16 @@ router = APIRouter(prefix="/api/radar", tags=["radar"])
 @router.get("/niches")
 def get_niches() -> dict[str, Any]:
     return {
+        "categories": NICHE_CATEGORIES,
         "niches": [
-            {"id": k, "label": v["label"], "hashtags": v["hashtags"]}
+            {
+                "id": k,
+                "label": v["label"],
+                "category": v.get("category", "Outros"),
+                "hashtags": v["hashtags"],
+            }
             for k, v in NICHES.items()
-        ]
+        ],
     }
 
 
@@ -43,6 +50,9 @@ def radar_search(req: RadarSearchRequest) -> dict[str, Any]:
         safe_copyright_only=req.safe_copyright_only,
         page=req.page,
         exclude_ids=req.exclude_ids,
+        orientation=req.orientation,
+        sort_by=req.sort_by,
+        strict_niche=req.strict_niche,
     )
 
 
