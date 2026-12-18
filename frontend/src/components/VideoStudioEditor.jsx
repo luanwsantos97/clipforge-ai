@@ -23,6 +23,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { api } from '../api/client'
+import MusicLibraryModal from './MusicLibraryModal'
 
 const COLOR_PRESETS = [
   { id: 'none', label: 'Original', css: '' },
@@ -80,6 +81,7 @@ export default function VideoStudioEditor({ notify }) {
   const [bgMusicVol, setBgMusicVol] = useState(0.35)
   const [replaceOrigAudio, setReplaceOrigAudio] = useState(false)
   const [uploadingAudio, setUploadingAudio] = useState(false)
+  const [musicLibraryOpen, setMusicLibraryOpen] = useState(false)
 
   const [ttsVoices, setTtsVoices] = useState([])
   const [narrationText, setNarrationText] = useState('')
@@ -763,16 +765,26 @@ export default function VideoStudioEditor({ notify }) {
                   <Music className="w-4 h-4 text-emerald-400" />
                   Música de Fundo Livre (Sem Copyright)
                 </h3>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer">
-                  {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                  {uploadingAudio ? 'Enviando...' : 'Subir MP3 / WAV'}
-                  <input
-                    type="file"
-                    accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
-                    onChange={handleUploadAudio}
-                    className="hidden"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMusicLibraryOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                    Biblioteca &amp; Em Alta
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer">
+                    {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    {uploadingAudio ? 'Enviando...' : 'Subir MP3 / WAV'}
+                    <input
+                      type="file"
+                      accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
+                      onChange={handleUploadAudio}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
@@ -825,6 +837,13 @@ export default function VideoStudioEditor({ notify }) {
                 />
                 Substituir completamente o áudio original do vídeo (ideal para remover música com direitos autorais!)
               </label>
+              {bgMusicFile && !bgMusicFile.startsWith('synth:') && (
+                <audio
+                  controls
+                  src={`/api/clips/studio/audio-tracks/${encodeURIComponent(bgMusicFile)}`}
+                  className="w-full h-8"
+                />
+              )}
             </div>
 
             {/* 4. Gerador de Narração (Voz IA Neural Gratuita) */}
@@ -1101,6 +1120,24 @@ export default function VideoStudioEditor({ notify }) {
           </div>
         </div>
       )}
+
+      <MusicLibraryModal
+        open={musicLibraryOpen}
+        onClose={() => setMusicLibraryOpen(false)}
+        currentTrack={bgMusicFile}
+        initialReplaceOriginal={true}
+        notify={notify}
+        onSelectTrack={({ track, replaceOriginal, volume, tracks }) => {
+          if (tracks) setAudioTracks(tracks)
+          if (track && !track.startsWith('synth:')) {
+            setBgMusicFile(track)
+            setReplaceOrigAudio(Boolean(replaceOriginal))
+            setBgMusicVol(volume ?? (replaceOriginal ? 0.92 : 0.35))
+          } else {
+            notify('No Estúdio de Edição escolha uma música da aba Em Alta, Sem Copyright (CC) ou Minhas Músicas!', 'info')
+          }
+        }}
+      />
     </div>
   )
 }

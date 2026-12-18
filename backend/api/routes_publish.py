@@ -46,6 +46,36 @@ def list_publish_music_options() -> dict[str, Any]:
     return {"uploaded": uploaded, "synth": synth_tracks}
 
 
+@router.get("/music-catalog")
+def get_music_catalog(
+    tab: str = "trending",
+    q: str = "",
+    mood: str = "virais",
+    limit: int = 25,
+) -> dict[str, Any]:
+    """Biblioteca visual estilo Instagram Reels: Em Alta (Deezer), Sem Copyright (Openverse CC + IA) e Minha Biblioteca."""
+    from backend.core.music_library import search_music_catalog
+
+    return search_music_catalog(tab=tab, query=q, mood=mood, limit=max(5, min(40, int(limit))))
+
+
+@router.post("/music-import")
+def import_music_from_catalog(body: dict[str, Any]) -> dict[str, Any]:
+    """Baixa uma música escolhida na Biblioteca Visual para data/audio_tracks/ como MP3 pronto para usar no vídeo."""
+    from backend.core.music_library import import_catalog_track
+
+    url = str(body.get("url") or "").strip()
+    title = str(body.get("title") or "Musica").strip()
+    artist = str(body.get("artist") or "").strip()
+    source = str(body.get("source") or "deezer").strip()
+    try:
+        return import_catalog_track(url=url, title=title, artist=artist, source=source)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.post("/jobs")
 def schedule_or_publish(req: PublishCreateRequest) -> dict[str, Any]:
     created = create_publish_jobs(

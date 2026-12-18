@@ -594,4 +594,92 @@ def test_resolve_instagram_business_id_from_fb_page_id(monkeypatch):
     assert "178414" in err2
 
 
+def test_music_catalog_and_import_endpoints(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from backend.api.main import app
+    import backend.core.music_library as ml
+
+    monkeypatch.setattr(ml, "AUDIO_TRACKS_DIR", tmp_path)
+    monkeypatch.setattr(ml, "list_audio_tracks", lambda: [{"filename": "saved.mp3", "size_kb": 42.0, "url": "/api/clips/studio/audio-tracks/saved.mp3"}])
+
+    class FakeResp:
+        def __init__(self, status_code, payload=None, content=b"", headers=None):
+            self.status_code = status_code
+            self._payload = payload
+            self.content = content
+            self.headers = headers or {}
+
+        def json(self):
+            return self._payload
+
+    def fake_get(url, params=None, headers=None, follow_redirects=False, timeout=10.0):
+        if "api.deezer.com/chart" in url:
+            return FakeResp(
+                200,
+                {
+                    "data": [
+                        {
+                            "id": 101,
+                            "title_short": "Hit do Momento",
+                            "duration": 180,
+                            "preview": "https://cdnt-preview.dzcdn.net/api/1/test.mp3",
+                            "artist": {"name": "Artista Top"},
+                            "album": {"title": "Album Viral", "cover_medium": "https://cdn-images.dzcdn.net/cover.jpg"},
+                        }
+                    ]
+                },
+            )
+        if "api.openverse.org/v1/audio" in url:
+            return FakeResp(
+                200,
+                {
+                    "results": [
+                        {
+                            "id": "ov123",
+                            "title": "Tropical Sunset",
+                            "creator": "FreeArtist",
+                            "source": "jamendo",
+                            "license": "by",
+                            "duration": 95000,
+                            "url": "https://prod-1.storage.jamendo.com/?trackid=123&format=mp32",
+                            "thumbnail": "",
+                        }
+                    ]
+                },
+            )
+        if "cdnt-preview.dzcdn.net" in url:
+            return FakeResp(200, content=b"ID3" + b"\x00" * 4096, headers={"content-type": "audio/mpeg"})
+        return FakeResp(404, {})
+
+    monkeypatch.setattr(ml.httpx, "get", fake_get)
+    client = TestClient(app)
+
+    # 1. Aba Em Alta (Deezer)
+    r_trend = client.get("/api/publish/music-catalog?tab=trending&mood=virais")
+    assert r_trend.status_code == 200
+    assert r_trend.json()["count"] == 1
+    assert r_trend.json()["items"][0]["title"] == "Hit do Momento"
+
+    # 2. Aba Sem Copyright (Openverse CC + Trilhas Livres IA)
+    r_cc = client.get("/api/publish/music-catalog?tab=royalty_free&mood=viagens")
+    assert r_cc.status_code == 200
+    assert any(it["source"] == "openverse" for it in r_cc.json()["items"])
+    assert any(it["source"] == "synth" for it in r_cc.json()["items"])
+
+    # 3. Proteção SSRF: bloqueia URL fora da allowlist
+    r_bad = client.post("/api/publish/music-import", json={"url": "http://127.0.0.1:8000/secret", "title": "Bad"})
+    assert r_bad.status_code == 400
+
+    # 4. Importação válida de MP3 da Biblioteca
+    r_ok = client.post(
+        "/api/publish/music-import",
+        json={"url": "https://cdnt-preview.dzcdn.net/api/1/test.mp3", "title": "Hit do Momento", "artist": "Artista Top"},
+    )
+    assert r_ok.status_code == 200
+    fname = r_ok.json()["filename"]
+    assert fname.endswith(".mp3")
+    assert (tmp_path / fname).exists()
+
+
+
 

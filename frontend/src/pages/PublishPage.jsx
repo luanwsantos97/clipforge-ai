@@ -30,6 +30,7 @@ import {
 import { api } from '../api/client'
 import SocialConnectWizard from '../components/SocialConnectWizard'
 import PageGuideBanner from '../components/PageGuideBanner'
+import MusicLibraryModal from '../components/MusicLibraryModal'
 
 function defaultLocalDatetime() {
   const d = new Date(Date.now() + 60 * 60 * 1000)
@@ -99,6 +100,7 @@ export default function PublishPage({
   const [loading, setLoading] = useState(true)
   const [wizardOpen, setWizardOpen] = useState(false)
   const [wizardPlatform, setWizardPlatform] = useState('facebook')
+  const [musicLibraryOpen, setMusicLibraryOpen] = useState(false)
   const [localProfiles, setLocalProfiles] = useState(settings?.viral?.profiles || [])
   const [selectedClips, setSelectedClips] = useState(initialPreselected)
   const [previewClipId, setPreviewClipId] = useState(initialPreselected[0] || null)
@@ -886,23 +888,53 @@ export default function PublishPage({
                     mcfg.track && !String(mcfg.track).startsWith('synth:')
                   return (
                     <div className="rounded-xl bg-zinc-950/90 border border-zinc-800 p-3 space-y-2.5">
-                      <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="text-xs font-semibold text-fuchsia-200 flex items-center gap-1.5">
-                          <Music className="w-3.5 h-3.5 text-fuchsia-400" />
-                          Adicionar música neste vídeo (opcional)
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(mcfg.enabled)}
-                          onChange={(e) =>
-                            updateClipMusic(previewClip.id, { enabled: e.target.checked })
-                          }
-                          className="w-4 h-4 accent-fuchsia-500"
-                        />
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(mcfg.enabled)}
+                            onChange={(e) =>
+                              updateClipMusic(previewClip.id, { enabled: e.target.checked })
+                            }
+                            className="w-4 h-4 accent-fuchsia-500"
+                          />
+                          <span className="text-xs font-semibold text-fuchsia-200 flex items-center gap-1.5">
+                            <Music className="w-3.5 h-3.5 text-fuchsia-400" />
+                            Música / Áudio neste vídeo
+                          </span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setMusicLibraryOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-[11px] font-semibold shadow-sm cursor-pointer"
+                        >
+                          <Music className="w-3.5 h-3.5" />
+                          Biblioteca &amp; Em Alta
+                        </button>
+                      </div>
 
                       {mcfg.enabled ? (
-                        <div className="space-y-2.5 pt-1 border-t border-zinc-800/80">
+                        <div className="space-y-2.5 pt-2 border-t border-zinc-800/80">
+                          {mcfg.cover_url && (
+                            <div className="flex items-center gap-2.5 p-2 rounded-lg bg-fuchsia-950/25 border border-fuchsia-500/30">
+                              <img
+                                src={mcfg.cover_url}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-9 rounded-lg object-cover shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-white truncate">
+                                  {mcfg.audio_name || mcfg.track}
+                                </div>
+                                <div className="text-[10px] text-fuchsia-300">
+                                  {mcfg.replace_original_audio
+                                    ? 'Substituindo áudio original do vídeo'
+                                    : 'Mixando com o áudio original'}
+                                </div>
+                              </div>
+                            </div>
+                          )}
                           <div className="flex flex-wrap gap-2 items-center">
                             <select
                               value={mcfg.track}
@@ -1603,6 +1635,29 @@ export default function PublishPage({
           notify={notify}
         />
       )}
+
+      <MusicLibraryModal
+        open={musicLibraryOpen}
+        onClose={() => setMusicLibraryOpen(false)}
+        currentTrack={previewClip ? getClipMusic(previewClip.id).track : ''}
+        initialReplaceOriginal={true}
+        notify={notify}
+        onSelectTrack={({ track, audioName, coverUrl, replaceOriginal, volume, tracks }) => {
+          if (tracks) {
+            setMusicOptions((prev) => ({ ...prev, uploaded: tracks }))
+          }
+          if (previewClip) {
+            updateClipMusic(previewClip.id, {
+              enabled: true,
+              track,
+              audio_name: audioName || '',
+              cover_url: coverUrl || '',
+              replace_original_audio: Boolean(replaceOriginal),
+              volume: volume ?? (replaceOriginal ? 0.92 : 0.38),
+            })
+          }
+        }}
+      />
     </div>
     </div>
   )

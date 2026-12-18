@@ -155,6 +155,16 @@ export const api = {
       body: JSON.stringify(payload || {}),
     }),
   listPublishMusicOptions: () => request('/api/publish/music-options'),
+  searchMusicCatalog: ({ tab = 'trending', q = '', mood = 'virais', limit = 25 } = {}) => {
+    const qs = new URLSearchParams({ tab, q, mood, limit: String(limit) })
+    return request(`/api/publish/music-catalog?${qs.toString()}`)
+  },
+  importCatalogMusic: (payload) =>
+    request('/api/publish/music-import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }),
   generateViralCaption: (body) =>
     request('/api/viral/generate-caption', {
       method: 'POST',
