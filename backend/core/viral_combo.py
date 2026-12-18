@@ -762,7 +762,9 @@ def render_page_template_canvas(
     line_step = int(body_size * 1.24)
     max_text_w = OUT_W - 108  # 972px de largura útil (texto mais limpo em menos linhas)
 
-    cleaned_body = (header_text or "").strip()
+    if isinstance(header_text, dict):
+        header_text = str(header_text.get("headline") or header_text.get("text") or "")
+    cleaned_body = str(header_text or "").strip()
     body_lines = _wrap_text_by_width(draw, cleaned_body, font_body, max_text_w)[:4] if cleaned_body else []
     body_height = sum((int(line_step * 0.52) if ln == "" else line_step) for ln in body_lines) if body_lines else 0
 

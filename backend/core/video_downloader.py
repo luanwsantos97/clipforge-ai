@@ -213,11 +213,19 @@ def download_video_to_library(
             active_prof = next((p for p in profiles if p.get("id") == active_id), profiles[0] if profiles else None)
             media_meta = _probe_media(raw_path)
             dur = max(1.0, float(media_meta["duration"] or 15.0))
-            header_txt = (title or "").strip() or generate_viral_card_headline(
-                source_title=final_title,
-                niche=str((active_prof or {}).get("niche") or ""),
-                ai_cfg=settings.get("ai"),
-            )
+            if (title or "").strip():
+                header_txt = title.strip()
+            else:
+                hl_res = generate_viral_card_headline(
+                    source_title=final_title,
+                    niche=str((active_prof or {}).get("niche") or ""),
+                    ai_cfg=settings.get("ai"),
+                )
+                header_txt = (
+                    str(hl_res.get("headline") or "").strip()
+                    if isinstance(hl_res, dict)
+                    else str(hl_res or "").strip()
+                ) or final_title
             page_tpl = None
             if active_prof:
                 page_tpl = {
@@ -253,6 +261,14 @@ def download_video_to_library(
                     "score": 90,
                 },
                 page_template=page_tpl,
+            )
+            record["platform"] = platform
+            record["orientation"] = "9:16"
+            record["video_url"] = f"/api/clips/{clip_id}/video"
+            record["thumb_url"] = f"/api/clips/{clip_id}/thumb" if record.get("thumb_file") else None
+            (CLIPS_DIR / f"{clip_id}.json").write_text(
+                json.dumps(record, ensure_ascii=False, indent=2),
+                encoding="utf-8",
             )
             _emit(100, "Vídeo salvo na Biblioteca com Card da Página!")
             return record

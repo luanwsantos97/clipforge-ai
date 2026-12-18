@@ -378,5 +378,21 @@ def test_direct_video_downloader_to_library(monkeypatch, tmp_path: Path):
     finally:
         client.delete(f"/api/clips/{clip_id}")
 
+    # Regressão: apply_page_template=True com título vazio (gera headline viral sem erro dict.strip!)
+    rec_tpl = vd.download_video_to_library(
+        url="https://www.youtube.com/shorts/abc999",
+        title="",
+        quality="720p",
+        apply_page_template=True,
+    )
+    clip_tpl_id = rec_tpl["id"]
+    try:
+        assert rec_tpl["mode"] == "downloaded"
+        assert rec_tpl["orientation"] == "9:16"
+        assert (CLIPS_DIR / f"{clip_tpl_id}.mp4").exists()
+        assert (CLIPS_DIR / f"{clip_tpl_id}.jpg").exists()
+    finally:
+        client.delete(f"/api/clips/{clip_tpl_id}")
+
 
 
