@@ -21,6 +21,14 @@ export const api = {
   getHealth: () => request('/api/health'),
   restartServer: () => request('/api/system/restart', { method: 'POST' }),
   shutdownServer: () => request('/api/system/shutdown', { method: 'POST' }),
+  startVideoDownloads: (payload) =>
+    request('/api/downloader/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }),
+  getDownloaderStatus: () => request('/api/downloader/status'),
+  clearDownloaderHistory: () => request('/api/downloader/clear', { method: 'POST' }),
   getPresets: () => request('/api/presets'),
   getSettings: () => request('/api/settings'),
   updateSettings: (section, body) =>

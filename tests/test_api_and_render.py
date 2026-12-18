@@ -311,3 +311,72 @@ def test_system_restart_and_shutdown_endpoints(monkeypatch):
     assert triggered == [True, False]
 
 
+def test_direct_video_downloader_to_library(monkeypatch, tmp_path: Path):
+    import backend.core.video_downloader as vd
+    import yt_dlp
+
+    assert vd.detect_download_platform("https://www.tiktok.com/@user/video/123") == "tiktok"
+    assert vd.detect_download_platform("https://www.instagram.com/reel/abc/") == "instagram"
+    assert vd.detect_download_platform("https://fb.watch/xyz/") == "facebook"
+    assert vd.detect_download_platform("https://www.youtube.com/shorts/abc") == "youtube"
+
+    ffmpeg = find_ffmpeg()
+    assert ffmpeg is not None
+
+    # Simula yt_dlp baixando um vídeo vertical MP4 real via FFmpeg
+    class FakeYDL:
+        def __init__(self, opts):
+            self.outtmpl = opts["outtmpl"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=True):
+            out_file = Path(self.outtmpl.replace("%(ext)s", "mp4"))
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc=duration=2:size=720x1280:rate=25",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(out_file),
+                ],
+                check=True,
+            )
+            return {"title": "Reel Incrível TikTok", "uploader": "@criador_top"}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+
+    rec = vd.download_video_to_library(
+        url="https://www.tiktok.com/@criador_top/video/999",
+        quality="best",
+        strip_metadata=True,
+        mute_audio=False,
+    )
+    clip_id = rec["id"]
+    try:
+        assert rec["mode"] == "downloaded"
+        assert rec["platform"] == "tiktok"
+        assert rec["orientation"] == "9:16"
+        assert rec["title"] == "Reel Incrível TikTok"
+        assert (CLIPS_DIR / f"{clip_id}.mp4").exists()
+        assert (CLIPS_DIR / f"{clip_id}.jpg").exists()
+        assert (CACHE_DIR / "review" / clip_id / "base.mp4").exists()
+
+        # Deve aparecer na listagem da Biblioteca (/api/clips)
+        r_list = client.get("/api/clips")
+        assert r_list.status_code == 200
+        assert any(c["id"] == clip_id and c["mode"] == "downloaded" for c in r_list.json()["clips"])
+
+        # Valida rotas REST /api/downloader/status e /api/downloader/clear
+        assert client.get("/api/downloader/status").status_code == 200
+        assert client.post("/api/downloader/clear").status_code == 200
+    finally:
+        client.delete(f"/api/clips/{clip_id}")
+
+
+

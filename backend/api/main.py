@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api.routes_ai_series import router as ai_series_router
 from backend.api.routes_clips import router as clips_router
+from backend.api.routes_downloader import router as downloader_router
 from backend.api.routes_image_posts import router as image_posts_router
 from backend.api.routes_pipeline import router as pipeline_router
 from backend.api.routes_publish import router as publish_router
@@ -55,6 +56,7 @@ app.include_router(publish_router)
 app.include_router(radar_router)
 app.include_router(ai_series_router)
 app.include_router(image_posts_router)
+app.include_router(downloader_router)
 
 
 @app.get("/api/health")

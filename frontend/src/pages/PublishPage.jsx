@@ -608,6 +608,7 @@ export default function PublishPage({
                 { id: 'clips', label: 'Cortes' },
                 { id: 'full_video', label: 'Adaptados' },
                 { id: 'ai_series', label: 'Séries IA' },
+                { id: 'downloaded', label: 'Baixados' },
               ].map((cat) => (
                 <button
                   key={cat.id}

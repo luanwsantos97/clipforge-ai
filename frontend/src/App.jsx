@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Power,
   RotateCw,
+  Download,
 } from 'lucide-react'
 import { api } from './api/client'
 import HelpDrawer from './components/HelpDrawer'
@@ -28,6 +29,7 @@ import AdaptHubPage from './pages/AdaptHubPage'
 import PipelinePage from './pages/PipelinePage'
 import AIVideoCreatorPage from './pages/AIVideoCreatorPage'
 import ImagePostsPage from './pages/ImagePostsPage'
+import DownloaderPage from './pages/DownloaderPage'
 import StudioPage from './pages/StudioPage'
 import GalleryPage from './pages/GalleryPage'
 import PagesManagerPage from './pages/PagesManagerPage'
@@ -81,6 +83,14 @@ const NAV_GROUPS = [
         subtitle: 'Curiosidades verificadas com fontes de 195 países + 27 estados do Brasil em cards 4:5',
         icon: ImageIcon,
         accent: 'emerald',
+      },
+      {
+        id: 'downloader',
+        step: '5',
+        label: 'Baixar Vídeos',
+        subtitle: 'Downloader direto (TikTok, YouTube, Instagram e Facebook) que salva limpo na Biblioteca',
+        icon: Download,
+        accent: 'sky',
       },
     ],
   },
@@ -644,6 +654,15 @@ export default function App() {
                   settings={settings}
                   activeProfile={activeProfile}
                   notify={notify}
+                />
+              )}
+              {activeTab === 'downloader' && (
+                <DownloaderPage
+                  activeProfile={activeProfile}
+                  notify={notify}
+                  onGoGallery={() => navigateTo('gallery')}
+                  onGoStudio={() => navigateTo('studio')}
+                  onScheduleClip={goScheduleClip}
                 />
               )}
               {activeTab === 'gallery' && (

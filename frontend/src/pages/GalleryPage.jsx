@@ -185,11 +185,13 @@ export default function GalleryPage({ notify, onScheduleClip }) {
   const clipsCount = clips.filter((c) => !c.mode || c.mode === 'clips').length
   const fullCount = clips.filter((c) => c.mode === 'full_video').length
   const seriesCount = clips.filter((c) => c.mode === 'ai_series').length
+  const downloadedCount = clips.filter((c) => c.mode === 'downloaded').length
   const unpubCount = clips.filter((c) => !c.published).length
 
   const filteredClips = clips.filter((c) => {
     if (filterMode === 'full_video') return c.mode === 'full_video'
     if (filterMode === 'ai_series') return c.mode === 'ai_series'
+    if (filterMode === 'downloaded') return c.mode === 'downloaded'
     if (filterMode === 'clips') return !c.mode || c.mode === 'clips'
     if (filterMode === 'unpublished') return !c.published
     return true
@@ -210,6 +212,8 @@ export default function GalleryPage({ notify, onScheduleClip }) {
       return { label: 'Série IA', cls: 'bg-fuchsia-950/85 border-fuchsia-500/60 text-fuchsia-200' }
     if (m === 'full_video')
       return { label: 'Adaptado', cls: 'bg-sky-950/85 border-sky-500/60 text-sky-200' }
+    if (m === 'downloaded')
+      return { label: 'Baixado', cls: 'bg-cyan-950/85 border-cyan-500/60 text-cyan-200' }
     return { label: 'Corte', cls: 'bg-violet-950/85 border-violet-500/60 text-violet-200' }
   }
 
@@ -243,6 +247,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
             { id: 'clips', label: `Cortes (${clipsCount})` },
             { id: 'full_video', label: `Adaptados (${fullCount})` },
             { id: 'ai_series', label: `Séries IA (${seriesCount})` },
+            { id: 'downloaded', label: `Baixados (${downloadedCount})` },
           ].map((f) => (
             <button
               key={f.id}
