@@ -662,29 +662,59 @@ export default function VideoStudioEditor({ notify }) {
                   Espelhar vídeo {flipH ? '(Ativo)' : ''}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setFadeIn(fadeIn > 0 ? 0 : 0.6)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                    fadeIn > 0
-                      ? 'bg-sky-600/20 border-sky-500 text-sky-200'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Fade In suave {fadeIn > 0 ? `(${fadeIn}s)` : ''}
-                </button>
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFadeIn(fadeIn > 0 ? 0 : 3.0)}
+                    title="Entrada suave de vídeo e áudio nos primeiros segundos"
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      fadeIn > 0
+                        ? 'bg-sky-600/20 border-sky-500 text-sky-200'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Fade In suave {fadeIn > 0 ? `(${fadeIn}s)` : ''}
+                  </button>
+                  {fadeIn > 0 && (
+                    <select
+                      value={fadeIn}
+                      onChange={(e) => setFadeIn(Number(e.target.value))}
+                      title="Duração do Fade In no início do vídeo"
+                      className="bg-zinc-950 border border-sky-500/50 rounded-lg px-1.5 py-1 text-[11px] text-sky-200 cursor-pointer"
+                    >
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <option key={s} value={s}>{s}s</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setFadeOut(fadeOut > 0 ? 0 : 0.6)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                    fadeOut > 0
-                      ? 'bg-sky-600/20 border-sky-500 text-sky-200'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Fade Out suave {fadeOut > 0 ? `(${fadeOut}s)` : ''}
-                </button>
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFadeOut(fadeOut > 0 ? 0 : 3.0)}
+                    title="Saída suave de vídeo e música começando nos últimos 3 segundos do vídeo"
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      fadeOut > 0
+                        ? 'bg-sky-600/20 border-sky-500 text-sky-200'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Fade Out suave {fadeOut > 0 ? `(últimos ${fadeOut}s)` : ''}
+                  </button>
+                  {fadeOut > 0 && (
+                    <select
+                      value={fadeOut}
+                      onChange={(e) => setFadeOut(Number(e.target.value))}
+                      title="Começar o Fade Out quantos segundos antes do fim"
+                      className="bg-zinc-950 border border-sky-500/50 rounded-lg px-1.5 py-1 text-[11px] text-sky-200 cursor-pointer"
+                    >
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <option key={s} value={s}>{s}s</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               </div>
             </div>
 

@@ -855,12 +855,14 @@ def studio_edit_clip(
     if abs(b_val) > 0.005 or abs(c_val - 1.0) > 0.01 or abs(s_val - 1.0) > 0.01:
         v_filters.append(f"eq=brightness={b_val:.3f}:contrast={c_val:.3f}:saturation={s_val:.3f}")
 
-    fi = max(0.0, min(3.0, float(fade_in or 0.0)))
-    fo = max(0.0, min(3.0, float(fade_out or 0.0)))
-    if fi > 0.05:
-        v_filters.append(f"fade=t=in:st=0:d={min(fi, out_dur / 2):.2f}")
-    if fo > 0.05 and out_dur > fo + 0.1:
-        v_filters.append(f"fade=t=out:st={max(0.0, out_dur - fo):.2f}:d={fo:.2f}")
+    fi = max(0.0, min(6.0, float(fade_in or 0.0)))
+    fo = max(0.0, min(6.0, float(fade_out or 0.0)))
+    fi_eff = min(fi, out_dur * 0.45) if fi > 0.05 else 0.0
+    fo_eff = min(fo, out_dur * 0.45) if fo > 0.05 else 0.0
+    if fi_eff > 0.05:
+        v_filters.append(f"fade=t=in:st=0:d={fi_eff:.2f}")
+    if fo_eff > 0.05 and out_dur > fo_eff + 0.05:
+        v_filters.append(f"fade=t=out:st={max(0.0, out_dur - fo_eff):.2f}:d={fo_eff:.2f}")
 
     # Prepara trilha de música livre (opcional) e narração por Voz IA (opcional)
     bg_music_path: Path | None = None
@@ -928,23 +930,25 @@ def studio_edit_clip(
         if abs(vol - 1.0) > 0.01:
             orig_af.append(f"volume={vol:.2f}")
         orig_af.append(f"atrim=0:{out_dur:.3f}")
-        if fi > 0.05:
-            orig_af.append(f"afade=t=in:st=0:d={min(fi, out_dur / 2):.2f}")
-        if fo > 0.05 and out_dur > fo + 0.1:
-            orig_af.append(f"afade=t=out:st={max(0.0, out_dur - fo):.2f}:d={fo:.2f}")
+        if fi_eff > 0.05:
+            orig_af.append(f"afade=t=in:st=0:d={fi_eff:.2f}:curve=qsin")
+        if fo_eff > 0.05 and out_dur > fo_eff + 0.05:
+            orig_af.append(f"afade=t=out:st={max(0.0, out_dur - fo_eff):.2f}:d={fo_eff:.2f}:curve=qsin")
         fc_parts.append(f"[0:a]{','.join(orig_af)}[a_orig]")
         audio_mix_inputs.append("[a_orig]")
 
     if music_idx is not None:
-        m_fade_out_d = min(1.2, max(0.3, fo if fo > 0.05 else 0.8))
+        # Se Fade In/Out estiverem ativos, acompanha exatamente a duração (padrão 3s nos últimos 3s para soar natural!)
+        m_fade_in_d = min(fi_eff if fi_eff > 0.05 else 1.5, out_dur * 0.45)
+        m_fade_out_d = min(fo_eff if fo_eff > 0.05 else 3.0, out_dur * 0.45)
         m_af = [
             "asetpts=PTS-STARTPTS",
             f"atrim=0:{out_dur:.3f}",
             f"volume={bg_vol:.2f}",
-            f"afade=t=in:st=0:d={min(0.4, out_dur / 3):.2f}",
+            f"afade=t=in:st=0:d={m_fade_in_d:.2f}:curve=qsin",
         ]
-        if out_dur > m_fade_out_d + 0.1:
-            m_af.append(f"afade=t=out:st={max(0.0, out_dur - m_fade_out_d):.2f}:d={m_fade_out_d:.2f}")
+        if out_dur > m_fade_out_d + 0.05:
+            m_af.append(f"afade=t=out:st={max(0.0, out_dur - m_fade_out_d):.2f}:d={m_fade_out_d:.2f}:curve=qsin")
         fc_parts.append(f"[{music_idx}:a]{','.join(m_af)}[a_bg]")
         audio_mix_inputs.append("[a_bg]")
 

@@ -393,19 +393,23 @@ def _mix_music_into_publish_mp4(
     if not music_path or not music_path.exists():
         return src_mp4, ""
 
-    fade_out_start = max(0.0, dur - 1.2)
+    fade_in_dur = min(1.5, dur * 0.25)
+    fade_out_dur = min(3.0, dur * 0.4)
+    fade_out_start = max(0.0, dur - fade_out_dur)
     try:
         if replace_orig:
             af = (
                 f"[1:a]aloop=loop=-1:size=2e+09,atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
-                f"volume={vol:.2f},afade=t=in:st=0:d=0.3,afade=t=out:st={fade_out_start:.3f}:d=1.2[aout]"
+                f"volume={vol:.2f},afade=t=in:st=0:d={fade_in_dur:.2f}:curve=qsin,"
+                f"afade=t=out:st={fade_out_start:.3f}:d={fade_out_dur:.2f}:curve=qsin[aout]"
             )
         else:
             af = (
                 f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[orig];"
                 f"[1:a]aloop=loop=-1:size=2e+09,atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
                 f"aformat=sample_rates=48000:channel_layouts=stereo,volume={vol:.2f},"
-                f"afade=t=in:st=0:d=0.3,afade=t=out:st={fade_out_start:.3f}:d=1.2[mus];"
+                f"afade=t=in:st=0:d={fade_in_dur:.2f}:curve=qsin,"
+                f"afade=t=out:st={fade_out_start:.3f}:d={fade_out_dur:.2f}:curve=qsin[mus];"
                 f"[orig][mus]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
             )
         cmd = [
