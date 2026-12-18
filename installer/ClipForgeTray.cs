@@ -396,8 +396,28 @@ namespace ClipForgeTray
             catch { }
         }
 
+        private static bool IsPort8000Open()
+        {
+            try
+            {
+                using (var client = new System.Net.Sockets.TcpClient())
+                {
+                    var ar = client.BeginConnect("127.0.0.1", 8000, null, null);
+                    bool ok = ar.AsyncWaitHandle.WaitOne(120);
+                    if (ok && client.Connected)
+                    {
+                        client.EndConnect(ar);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private static void KillStrayPort8000()
         {
+            if (!IsPort8000Open()) return;
             try
             {
                 var psi = new ProcessStartInfo
@@ -408,7 +428,7 @@ namespace ClipForgeTray
                     CreateNoWindow = true
                 };
                 var p = Process.Start(psi);
-                if (p != null) p.WaitForExit(2500);
+                if (p != null) p.WaitForExit(3500);
             }
             catch { }
         }
