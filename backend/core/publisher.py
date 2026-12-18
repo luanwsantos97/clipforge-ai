@@ -226,10 +226,31 @@ def _resolve_clip_caption(
             tags = " ".join(pk.get("hashtags") or [])
             return f"{str(pk['caption']).strip()}\n\n{tags}".strip()
         return str(data.get("title") or "").strip()
-    if caption_mode == "viral_foreign":
+    def _ensure_viral_caption() -> str:
         vc = data.get("viral_caption") or {}
         if vc.get("caption"):
             return str(vc["caption"]).strip()
+        try:
+            from backend.core.viral_combo import generate_viral_foreign_caption
+
+            st = load_settings()
+            vcfg = st.get("viral") or {}
+            gen = generate_viral_foreign_caption(
+                ai_cfg=st.get("ai") or {},
+                language=str(vcfg.get("foreign_caption_language") or "ja"),
+                custom_theme=str(vcfg.get("foreign_caption_custom_theme") or ""),
+                similarity_percent=int(vcfg.get("foreign_caption_similarity") or 75),
+                base_caption=str(vcfg.get("foreign_caption_base_text") or ""),
+                themes_pt=vcfg.get("foreign_caption_themes") or None,
+            )
+            return str((gen or {}).get("caption") or "").strip()
+        except Exception:
+            return ""
+
+    if caption_mode == "viral_foreign":
+        vc_txt = _ensure_viral_caption()
+        if vc_txt:
+            return vc_txt
     if caption_mode == "publish_kit":
         pk = data.get("publish_kit") or {}
         cap = str(pk.get("caption") or "").strip()
@@ -240,9 +261,9 @@ def _resolve_clip_caption(
         pk = data.get("publish_kit") or {}
         if pk.get("caption"):
             parts.append(str(pk["caption"]).strip())
-        vc = data.get("viral_caption") or {}
-        if vc.get("caption"):
-            parts.append(str(vc["caption"]).strip())
+        vc_txt = _ensure_viral_caption()
+        if vc_txt:
+            parts.append(vc_txt)
         if parts:
             return "\n\n".join(parts)
     return str(data.get("title") or "").strip()

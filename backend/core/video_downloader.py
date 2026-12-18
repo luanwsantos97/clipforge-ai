@@ -199,6 +199,25 @@ def download_video_to_library(
     final_title = (title or "").strip() or extracted_title or f"Vídeo {platform.upper()} #{clip_id[-5:]}"
     final_title = final_title[:140]
 
+    # Gera automaticamente a Descrição Viral em outro idioma (#TV番組) se habilitada nas configurações
+    settings = load_settings()
+    viral_cfg = settings.get("viral") or {}
+    viral_caption_obj: dict[str, Any] | None = None
+    if viral_cfg.get("foreign_caption_enabled", True):
+        try:
+            from backend.core.viral_combo import generate_viral_foreign_caption
+
+            viral_caption_obj = generate_viral_foreign_caption(
+                ai_cfg=settings.get("ai") or {},
+                language=str(viral_cfg.get("foreign_caption_language") or "ja"),
+                custom_theme=str(viral_cfg.get("foreign_caption_custom_theme") or ""),
+                similarity_percent=int(viral_cfg.get("foreign_caption_similarity") or 75),
+                base_caption=str(viral_cfg.get("foreign_caption_base_text") or ""),
+                themes_pt=viral_cfg.get("foreign_caption_themes") or None,
+            )
+        except Exception:
+            viral_caption_obj = None
+
     try:
         if apply_page_template:
             # Aplica o Card 9:16 da página ativa automaticamente
@@ -206,8 +225,6 @@ def download_video_to_library(
             from backend.core.viral_combo import generate_viral_card_headline
 
             _emit(82, "Aplicando Card 9:16 da página ativa...")
-            settings = load_settings()
-            viral_cfg = settings.get("viral") or {}
             profiles = viral_cfg.get("profiles") or []
             active_id = viral_cfg.get("active_profile_id")
             active_prof = next((p for p in profiles if p.get("id") == active_id), profiles[0] if profiles else None)
@@ -261,6 +278,7 @@ def download_video_to_library(
                     "score": 90,
                 },
                 page_template=page_tpl,
+                viral_caption=viral_caption_obj,
             )
             record["platform"] = platform
             record["orientation"] = "9:16"
@@ -353,7 +371,7 @@ def download_video_to_library(
             "brand": {"enabled": False},
             "page_template": None,
             "publish_kit": None,
-            "viral_caption": None,
+            "viral_caption": viral_caption_obj,
         }
         (CLIPS_DIR / f"{clip_id}.json").write_text(
             json.dumps(clip_record, ensure_ascii=False, indent=2),

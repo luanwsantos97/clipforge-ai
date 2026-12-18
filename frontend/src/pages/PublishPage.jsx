@@ -115,6 +115,7 @@ export default function PublishPage({
   const [scheduleMode, setScheduleMode] = useState('meta_native')
   const [submitting, setSubmitting] = useState(false)
   const [runningJobId, setRunningJobId] = useState(null)
+  const [generatingViralCap, setGeneratingViralCap] = useState(false)
 
   // Capa Reels Instagram (respeita trava da página ou permite ajuste rápido)
   const [useIgCoverOverride, setUseIgCoverOverride] = useState(true)
@@ -238,15 +239,81 @@ export default function PublishPage({
     return computePresetCaption(clip, captionMode)
   }
 
-  const handleChangePreset = (newMode) => {
-    setCaptionMode(newMode)
-    // Atualiza o texto de pré-visualização conforme o novo modelo escolhido
-    if (newMode !== 'custom') {
-      const next = {}
-      for (const c of clips) {
-        next[c.id] = computePresetCaption(c, newMode)
+  const handleGenerateFreshViralCaptions = async (targetIds = null, modeOverride = null) => {
+    const ids = targetIds && targetIds.length > 0
+      ? targetIds
+      : previewClip
+      ? [previewClip.id]
+      : []
+    if (ids.length === 0) return
+    const effMode = modeOverride || captionMode
+    setGeneratingViralCap(true)
+    try {
+      const updates = {}
+      const clipPatches = {}
+      for (const cid of ids) {
+        const res = await api.generateViralCaption({})
+        const capTxt = String(res?.caption || '').trim()
+        if (!capTxt) continue
+        clipPatches[cid] = res
+        const clipObj = clipById[cid]
+        if (effMode === 'combined' && clipObj) {
+          const ptPart =
+            (clipObj.publish_kit?.caption || '').trim() ||
+            (clipObj.page_template?.header_text || '').trim()
+          updates[cid] = ptPart ? `${ptPart}\n\n${capTxt}` : capTxt
+        } else {
+          updates[cid] = capTxt
+        }
       }
-      setEditedCaptions(next)
+      if (Object.keys(updates).length > 0) {
+        setEditedCaptions((prev) => ({ ...prev, ...updates }))
+        setClips((prev) =>
+          prev.map((c) => (clipPatches[c.id] ? { ...c, viral_caption: clipPatches[c.id] } : c))
+        )
+        notify(
+          ids.length > 1
+            ? `Legendas virais únicas geradas para ${ids.length} vídeo(s)!`
+            : 'Nova legenda viral gerada!'
+        )
+      }
+    } catch (err) {
+      notify(err.message || 'Falha ao gerar legenda viral.', 'error')
+    } finally {
+      setGeneratingViralCap(false)
+    }
+  }
+
+  const handleChangePreset = async (newMode) => {
+    setCaptionMode(newMode)
+    if (newMode === 'custom') return
+    const next = {}
+    for (const c of clips) {
+      next[c.id] = computePresetCaption(c, newMode)
+    }
+    setEditedCaptions(next)
+
+    // Se o usuário escolheu Legenda Viral ou Combinado, garante que vídeos sem legenda viral (ou com modelo antigo) recebam a nova legenda na hora!
+    if (newMode === 'viral_foreign' || newMode === 'combined') {
+      const baseText = String(settings?.viral?.foreign_caption_base_text || '').trim()
+      const baseTagMatch = baseText.match(/^#\S+/)
+      const expectedTag = baseTagMatch ? baseTagMatch[0] : ''
+      const activeIds =
+        selectedClips.length > 0
+          ? selectedClips
+          : previewClip
+          ? [previewClip.id]
+          : []
+      const needGen = activeIds.filter((cid) => {
+        const c = clipById[cid]
+        const cur = String(c?.viral_caption?.caption || '').trim()
+        if (!cur) return true
+        if (expectedTag && !cur.includes(expectedTag)) return true
+        return false
+      })
+      if (needGen.length > 0) {
+        await handleGenerateFreshViralCaptions(needGen, newMode)
+      }
     }
   }
 
@@ -841,17 +908,36 @@ export default function PublishPage({
                   <label className="block text-xs text-zinc-400 mb-1">
                     Preencher legenda automaticamente a partir de:
                   </label>
-                  <select
-                    value={captionMode}
-                    onChange={(e) => handleChangePreset(e.target.value)}
-                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
-                  >
-                    <option value="card_text">Texto do Card / Título do Vídeo (recomendado)</option>
-                    <option value="publish_kit">Kit de Publicação PT-BR + Hashtags</option>
-                    <option value="viral_foreign">Descrição Viral em Outro Idioma (Japonês / #TV番組)</option>
-                    <option value="combined">Combinado (PT-BR + Descrição Viral)</option>
-                    <option value="custom">Texto livre (digitar manualmente)</option>
-                  </select>
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      value={captionMode}
+                      onChange={(e) => handleChangePreset(e.target.value)}
+                      className="flex-1 min-w-[200px] bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+                    >
+                      <option value="card_text">Texto do Card / Título do Vídeo (recomendado)</option>
+                      <option value="publish_kit">Kit de Publicação PT-BR + Hashtags</option>
+                      <option value="viral_foreign">Descrição Viral em Outro Idioma (Japonês / #TV番組)</option>
+                      <option value="combined">Combinado (PT-BR + Descrição Viral)</option>
+                      <option value="custom">Texto livre (digitar manualmente)</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={generatingViralCap}
+                      onClick={() => {
+                        setCaptionMode('viral_foreign')
+                        handleGenerateFreshViralCaptions([previewClip.id], 'viral_foreign')
+                      }}
+                      title="Gera agora uma variação única da sua Legenda Viral (#TV番組) para este vídeo"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      {generatingViralCap ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      Gerar Legenda Viral
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -872,13 +958,26 @@ export default function PublishPage({
                     className="w-full bg-zinc-950 border border-zinc-700 focus:border-violet-500 focus:outline-none rounded-xl px-3 py-2.5 text-xs text-zinc-100 leading-relaxed"
                   />
                   {selectedClips.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={applyCaptionToAllSelected}
-                      className="mt-1.5 text-[11px] text-violet-300 hover:text-violet-200 underline cursor-pointer"
-                    >
-                      Aplicar esta mesma legenda para todos os {selectedClips.length} vídeos selecionados
-                    </button>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={applyCaptionToAllSelected}
+                        className="text-[11px] text-violet-300 hover:text-violet-200 underline cursor-pointer"
+                      >
+                        Aplicar esta mesma legenda para todos ({selectedClips.length})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={generatingViralCap}
+                        onClick={() => {
+                          setCaptionMode('viral_foreign')
+                          handleGenerateFreshViralCaptions(selectedClips, 'viral_foreign')
+                        }}
+                        className="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer disabled:opacity-50"
+                      >
+                        ✨ Gerar Legenda Viral Única para cada um dos {selectedClips.length} vídeos
+                      </button>
+                    </div>
                   )}
                 </div>
 
