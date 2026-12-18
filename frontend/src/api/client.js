@@ -18,6 +18,9 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  getHealth: () => request('/api/health'),
+  restartServer: () => request('/api/system/restart', { method: 'POST' }),
+  shutdownServer: () => request('/api/system/shutdown', { method: 'POST' }),
   getPresets: () => request('/api/presets'),
   getSettings: () => request('/api/settings'),
   updateSettings: (section, body) =>

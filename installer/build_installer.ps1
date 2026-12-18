@@ -19,6 +19,21 @@ Write-Host "Compilando $OutExe..." -ForegroundColor Cyan
 if (!(Test-Path $OutExe)) { throw "Falha ao compilar ClipForge_Instalador.exe" }
 Write-Host "OK: $OutExe ($((Get-Item $OutExe).Length) bytes)" -ForegroundColor Green
 
+# Compila o gerenciador de bandeja do Windows (ClipForge_Tray.exe — ícone perto do relógio!)
+$TraySrc = Join-Path $PSScriptRoot "ClipForgeTray.cs"
+$TrayRootExe = Join-Path $Root "ClipForge_Tray.exe"
+$TrayDistExe = Join-Path $OutDir "ClipForge_Tray.exe"
+if (Test-Path $TraySrc) {
+    Write-Host "Compilando $TrayRootExe..." -ForegroundColor Cyan
+    & $Csc /nologo /optimize+ /target:winexe /platform:anycpu `
+        /r:System.Windows.Forms.dll `
+        /r:System.Drawing.dll `
+        /out:$TrayRootExe $TraySrc
+    if (!(Test-Path $TrayRootExe)) { throw "Falha ao compilar ClipForge_Tray.exe" }
+    Copy-Item $TrayRootExe $TrayDistExe -Force
+    Write-Host "OK: $TrayRootExe ($((Get-Item $TrayRootExe).Length) bytes)" -ForegroundColor Green
+}
+
 # Empacota frontend/dist pronto para o instalador baixar em 1 segundo (dispensa Node.js no PC do usuário!)
 $DistDir = Join-Path $Root "frontend\dist"
 if (Test-Path (Join-Path $DistDir "index.html")) {

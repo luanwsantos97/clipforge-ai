@@ -293,3 +293,21 @@ def test_post_download_transcribe_and_auto_subtitles_in_reprocess_and_studio(mon
     finally:
         client.delete(f"/api/clips/{clip_id}")
 
+
+def test_system_restart_and_shutdown_endpoints(monkeypatch):
+    import backend.api.main as m
+
+    triggered = []
+    monkeypatch.setattr(m, "_schedule_process_exit", lambda restart=False: triggered.append(restart))
+
+    r_res = client.post("/api/system/restart")
+    assert r_res.status_code == 200
+    assert r_res.json()["status"] == "restarting"
+
+    r_shut = client.post("/api/system/shutdown")
+    assert r_shut.status_code == 200
+    assert r_shut.json()["status"] == "shutting_down"
+
+    assert triggered == [True, False]
+
+

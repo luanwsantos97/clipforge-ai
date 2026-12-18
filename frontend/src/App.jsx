@@ -18,6 +18,8 @@ import {
   HelpCircle,
   Loader2,
   RefreshCw,
+  Power,
+  RotateCw,
 } from 'lucide-react'
 import { api } from './api/client'
 import HelpDrawer from './components/HelpDrawer'
@@ -149,8 +151,55 @@ export default function App() {
   const [preselectedClipIds, setPreselectedClipIds] = useState([])
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [serverAction, setServerAction] = useState(null) // null | 'restarting' | 'stopped'
   const [toast, setToast] = useState(null)
   const toastTimerRef = useRef(null)
+
+  const handleRestartServer = async () => {
+    if (serverAction) return
+    setServerAction('restarting')
+    try {
+      await api.restartServer()
+    } catch {
+      // conexão pode fechar imediatamente durante reinício
+    }
+    // Aguarda o servidor subir novamente e recarrega limpo
+    const startMs = Date.now()
+    const timer = setInterval(async () => {
+      if (Date.now() - startMs > 25000) {
+        clearInterval(timer)
+        setServerAction(null)
+        setServerOnline(false)
+        notify('Demorou para reconectar. Clique em Iniciar no ícone da bandeja do Windows.', 'error')
+        return
+      }
+      if (Date.now() - startMs < 1300) return
+      try {
+        await api.getHealth()
+        clearInterval(timer)
+        setServerAction(null)
+        setServerOnline(true)
+        await refreshSettings()
+        notify('ClipForge AI reiniciado com sucesso!')
+      } catch {
+        // ainda reiniciando...
+      }
+    }, 650)
+  }
+
+  const handleShutdownServer = async () => {
+    if (serverAction) return
+    if (!window.confirm('Encerrar o servidor local do ClipForge AI agora? Isso para o processo em segundo plano para economizar CPU/memória.')) {
+      return
+    }
+    setServerAction('stopped')
+    setServerOnline(false)
+    try {
+      await api.shutdownServer()
+    } catch {
+      // esperado quando o servidor encerra rápido
+    }
+  }
 
   const notify = (message, type = 'success') => {
     setToast({ message, type })
@@ -426,6 +475,34 @@ export default function App() {
               <span className="hidden md:inline">Ajuda</span>
             </button>
 
+            {/* Controle do Servidor Local (Reiniciar / Encerrar) */}
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
+              <span
+                className={`w-2 h-2 rounded-full ml-1.5 mr-0.5 ${
+                  serverOnline ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]' : 'bg-red-500'
+                }`}
+                title={serverOnline ? 'Servidor ClipForge rodando localmente' : 'Servidor parado'}
+              />
+              <button
+                type="button"
+                onClick={handleRestartServer}
+                disabled={Boolean(serverAction)}
+                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 cursor-pointer transition-colors disabled:opacity-40"
+                title="Reiniciar servidor ClipForge AI"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${serverAction === 'restarting' ? 'animate-spin text-amber-300' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={handleShutdownServer}
+                disabled={Boolean(serverAction)}
+                className="p-1.5 rounded-lg hover:bg-red-950/70 text-zinc-300 hover:text-red-400 cursor-pointer transition-colors disabled:opacity-40"
+                title="Parar e encerrar o ClipForge AI (economizar memória)"
+              >
+                <Power className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
             {pipelineStatus?.running && (
               <button
                 onClick={() =>
@@ -441,8 +518,52 @@ export default function App() {
           </div>
         </header>
 
+        {/* Overlay limpo de Reinício ou Encerramento */}
+        {serverAction && (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="max-w-md w-full rounded-3xl bg-zinc-950 border border-zinc-800 p-6 text-center space-y-4 shadow-2xl">
+              {serverAction === 'restarting' ? (
+                <>
+                  <Loader2 className="w-10 h-10 text-violet-400 animate-spin mx-auto" />
+                  <h2 className="text-lg font-bold text-white">Reiniciando ClipForge AI...</h2>
+                  <p className="text-xs text-zinc-400">
+                    Aguarde alguns segundos. A página será reconectada automaticamente assim que o servidor voltar.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="w-12 h-12 rounded-2xl bg-red-950/60 border border-red-800/60 flex items-center justify-center mx-auto">
+                    <Power className="w-6 h-6 text-red-400" />
+                  </div>
+                  <h2 className="text-lg font-bold text-white">ClipForge AI Encerrado</h2>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    O servidor local foi fechado com segurança e não está mais rodando em segundo plano. Você já pode fechar esta aba ou abrir novamente pelo ícone do ClipForge na bandeja/atalho do Windows.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await api.getHealth()
+                        setServerAction(null)
+                        setServerOnline(true)
+                        refreshSettings()
+                      } catch {
+                        notify('Ainda encerrado. Abra o Iniciar_ClipForge.bat ou clique em Iniciar no ícone da bandeja.', 'info')
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Reconectar (se já reiniciou)
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Banner caso o servidor local esteja offline */}
-        {!serverOnline && (
+        {!serverOnline && !serverAction && (
           <div className="bg-red-950/80 border-b border-red-800/60 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-100">
             <span>
               <strong>Servidor local offline:</strong> abra o <code>Iniciar_ClipForge.bat</code> na pasta do programa para reconectar.
