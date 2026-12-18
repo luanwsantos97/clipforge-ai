@@ -106,7 +106,7 @@ export default function ViralEnginePage({ settings, onSettingsUpdated, notify })
 
           <div>
             <label className="block text-xs text-zinc-400 mb-1.5">
-              Legenda Base (quebras de linha, estrutura, #TVアニメ e emojis serão preservados)
+              Legenda Base (quebras de linha, estrutura, #TV番組 e emojis serão preservados)
             </label>
             <textarea
               rows={5}
@@ -155,10 +155,10 @@ export default function ViralEnginePage({ settings, onSettingsUpdated, notify })
                 }
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm"
               >
-                <option value="ja">Japonês (#TVアニメ — padrão)</option>
-                <option value="ko">Coreano (#애니메이션)</option>
-                <option value="es">Espanhol (#Anime)</option>
-                <option value="en">Inglês (#TVAnime)</option>
+                <option value="ja">Japonês (#TV番組 — padrão)</option>
+                <option value="ko">Coreano (#TV프로그램)</option>
+                <option value="es">Espanhol (#TVShow)</option>
+                <option value="en">Inglês (#TVShow)</option>
               </select>
             </div>
             <div>

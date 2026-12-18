@@ -847,7 +847,7 @@ export default function PublishPage({
                   >
                     <option value="card_text">Texto do Card / Título do Vídeo (recomendado)</option>
                     <option value="publish_kit">Kit de Publicação PT-BR + Hashtags</option>
-                    <option value="viral_foreign">Descrição Viral em Outro Idioma (Japonês / #TVアニメ)</option>
+                    <option value="viral_foreign">Descrição Viral em Outro Idioma (Japonês / #TV番組)</option>
                     <option value="combined">Combinado (PT-BR + Descrição Viral)</option>
                     <option value="custom">Texto livre (digitar manualmente)</option>
                   </select>

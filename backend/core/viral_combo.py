@@ -69,6 +69,12 @@ _EMOJI_SETS = [
 
 # Substituições sutis em japonês para garantir variação controlada (~15%-30%) preservando estrutura da base
 _SUBTLE_JA_SWAPS: list[tuple[str, list[str]]] = [
+    ("最新の新情報がついに", ["最新情報が今ついに", "待望の新情報がついに", "注目の最新情報がついに"]),
+    ("公開 ⚡", ["解禁 ⚡", "初公開 🔥", "公開 ✨"]),
+    ("新ビジュアルもあわせてお披露目！！", ["特別ビジュアルも同時にお披露目！！", "新ビジュアルもついに公開！！", "最新ビジュアルもあわせて初公開！！"]),
+    ("懐かしの笑いと新たな展開が再び幕を開ける📺", ["懐かしの名場面と新展開が再び幕を開ける📺", "あの頃の笑いと新たな物語が今始まる📺", "伝説の笑いと新たな展開がいよいよ開幕📺"]),
+    ("あの頃の伝説が帰ってくる、その全貌とは…！？", ["あの伝説が再び蘇る、その全貌とは…！？", "記憶に残る伝説が帰ってくる、驚きの全貌とは…！？", "時代を超えた伝説が復活、その秘密とは…！？"]),
+    ("今後明らかになっていく番組の展開にも注目👀✨", ["これから明かされる番組の新展開にも注目👀✨", "今後さらに広がる番組の展開から目が離せない👀✨", "続々と発表される番組の最新展開にも注目👀✨"]),
     ("驚きの真実", ["衝撃の真実", "隠された真実", "驚愕の真実"]),
     ("ついに解禁!!", ["今ついに解禁!!", "ついに公開!!", "ついに明らかに!!"]),
     ("世界を公開！", ["リアルを公開！", "世界を大公開！", "裏側を公開！"]),
@@ -259,10 +265,10 @@ def generate_viral_foreign_caption(
         theme_pt, theme_ja = pick_random_theme(recent_themes, custom_pool=themes_pt)
 
     lang_labels = {
-        "ja": "Japonês (mantendo #TVアニメ e o estilo da legenda base)",
-        "ko": "Coreano (adaptando a estrutura da legenda base com #애니메이션)",
-        "es": "Espanhol (adaptando a estrutura da legenda base com #Anime)",
-        "en": "Inglês (adaptando a estrutura da legenda base com #TVAnime)",
+        "ja": "Japonês (mantendo #TV番組 e o estilo da legenda base)",
+        "ko": "Coreano (adaptando a estrutura da legenda base com #TV프로그램)",
+        "es": "Espanhol (adaptando a estrutura da legenda base com #TVShow)",
+        "en": "Inglês (adaptando a estrutura da legenda base com #TVShow)",
     }
     lang_desc = lang_labels.get(language, lang_labels["ja"])
     reference_text = (base_caption or "").strip() or DEFAULT_BASE_FOREIGN_CAPTION
@@ -272,9 +278,9 @@ def generate_viral_foreign_caption(
         "Você faz EDICÃO CIRÚRGICA E SUTIL de uma legenda base para redes sociais.\n"
         "REGRAS ESTRITAS:\n"
         f"1. MANTENHA aproximadamente {similarity}% da legenda base (mude APENAS cerca de {variation_pct}% do texto usando sinônimos discretos e pequenos ajustes de frase).\n"
-        "2. NÃO reescreva do zero! Preserve exatamente a estrutura, ordem das frases, quebras de linha (\\n), hashtag inicial (#TVアニメ), pontuação (!!, ！, ◆) e fechamento.\n"
+        "2. NÃO reescreva do zero! Preserve exatamente a estrutura, ordem das frases, quebras de linha (\\n), hashtag inicial (#TV番組 ou a hashtag exata da legenda base), emojis, pontuação (！！, …！？, ◆公式) e fechamento.\n"
         f"3. Dentro de 『...』, coloque OBRIGATORIAMENTE o tema em PORTUGUÊS (PT-BR) exatamente assim: 『{theme_pt}』.\n"
-        f"4. Adapte apenas as palavras ligadas ao tema anterior (ex.: 傲慢) para o novo tema ({theme_ja}) no corpo do texto, mantendo a cadência quase idêntica — mas NUNCA devolva o texto 100% igual à base.\n"
+        f"4. Adapte sutilmente expressões do corpo para combinar com o novo tema ({theme_ja}) mantendo a cadência quase idêntica — mas NUNCA devolva o texto 100% igual à base.\n"
         '5. Responda EXCLUSIVAMENTE em JSON: {"theme": "TEMA_PT", "caption": "texto final preservando \\n"}'
     )
     user_prompt = (

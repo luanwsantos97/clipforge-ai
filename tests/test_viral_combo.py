@@ -64,7 +64,7 @@ def test_generate_publish_kit_and_foreign_caption():
     )
     assert cap["theme"] != "ARROGÂNCIA"
     assert f"『{cap['theme']}』" in cap["caption"]
-    assert "#TVアニメ" in cap["caption"]
+    assert "#TV番組" in cap["caption"]
     assert 55 <= cap["actual_similarity"] <= 96
 
 
