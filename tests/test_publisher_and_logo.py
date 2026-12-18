@@ -680,6 +680,20 @@ def test_music_catalog_and_import_endpoints(monkeypatch, tmp_path):
     assert fname.endswith(".mp3")
     assert (tmp_path / fname).exists()
 
+    # 5. Prévia de áudio via proxy same-origin (200) e bloqueio SSRF (400)
+    r_proxy = client.get("/api/publish/music-preview/proxy?url=https://cdnt-preview.dzcdn.net/api/1/test.mp3")
+    assert r_proxy.status_code == 200
+    assert r_proxy.headers["content-type"].startswith("audio/")
+    r_proxy_bad = client.get("/api/publish/music-preview/proxy?url=http://127.0.0.1:8000/secret")
+    assert r_proxy_bad.status_code == 400
+
+    # 6. Prévia WAV real para trilha livre IA (synth:viagens)
+    monkeypatch.setattr(ml, "CACHE_DIR", tmp_path)
+    r_synth = client.get("/api/publish/music-preview/synth/viagens")
+    assert r_synth.status_code == 200
+    assert "audio/wav" in r_synth.headers["content-type"]
+    assert len(r_synth.content) > 4096
+
 
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse, Response
 
 from backend.api.schemas import PublishCreateRequest
 from backend.core.publisher import (
@@ -74,6 +75,36 @@ def import_music_from_catalog(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/music-preview/synth/{genre_id}")
+def preview_synth_music(genre_id: str) -> FileResponse:
+    """Gera e transmite uma prévia WAV de 16s para ouvir qualquer trilha livre IA antes de adicionar."""
+    from backend.core.music_library import get_or_generate_synth_preview
+
+    try:
+        wav_path = get_or_generate_synth_preview(genre_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path=str(wav_path), media_type="audio/wav", filename=wav_path.name)
+
+
+@router.get("/music-preview/proxy")
+def preview_external_music(url: str) -> Response:
+    """Proxy seguro (same-origin) para ouvir prévias do catálogo no navegador sem erro de CORS/Referer."""
+    from backend.core.music_library import fetch_audio_preview_bytes
+
+    try:
+        data, ctype = fetch_audio_preview_bytes(url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type=ctype,
+        headers={"Cache-Control": "public, max-age=600", "Accept-Ranges": "bytes"},
+    )
 
 
 @router.post("/jobs")

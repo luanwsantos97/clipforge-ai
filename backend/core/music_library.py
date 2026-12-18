@@ -11,12 +11,12 @@ import subprocess
 import unicodedata
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
-from backend.core.config import AUDIO_TRACKS_DIR, ensure_dirs, find_ffmpeg
-from backend.core.synth_music import GENRE_MUSIC_PROFILES
+from backend.core.config import AUDIO_TRACKS_DIR, CACHE_DIR, ensure_dirs, find_ffmpeg
+from backend.core.synth_music import GENRE_MUSIC_PROFILES, generate_theme_music
 from backend.core.tts_audio import list_audio_tracks
 
 MUSIC_MOODS: list[dict[str, str]] = [
@@ -118,7 +118,8 @@ def _search_deezer(query: str = "", mood: str = "virais", limit: int = 25) -> li
                 "artist": artist,
                 "album": str(album.get("title") or ""),
                 "cover_url": cover,
-                "preview_url": preview,
+                "raw_url": preview,
+                "preview_url": f"/api/publish/music-preview/proxy?url={quote(preview, safe='')}",
                 "duration_sec": 30,
                 "full_duration_sec": int(t.get("duration") or 30),
                 "source": "deezer",
@@ -169,7 +170,8 @@ def _search_openverse_cc(query: str = "", mood: str = "virais", limit: int = 20)
                 "artist": creator[:50],
                 "album": str(it.get("source") or "Openverse").title(),
                 "cover_url": thumb,
-                "preview_url": audio_url,
+                "raw_url": audio_url,
+                "preview_url": f"/api/publish/music-preview/proxy?url={quote(audio_url, safe='')}",
                 "duration_sec": dur_sec or 60,
                 "full_duration_sec": dur_sec or 60,
                 "source": "openverse",
@@ -217,8 +219,9 @@ def search_music_catalog(
                     "artist": "ClipForge Trilha Livre IA",
                     "album": "100% Sem Copyright (Offline)",
                     "cover_url": "",
-                    "preview_url": "",
-                    "duration_sec": 60,
+                    "raw_url": "",
+                    "preview_url": f"/api/publish/music-preview/synth/{gid}",
+                    "duration_sec": 16,
                     "full_duration_sec": 60,
                     "source": "synth",
                     "track_value": f"synth:{gid}",
@@ -339,3 +342,36 @@ def import_catalog_track(
         "already_existed": False,
         "tracks": list_audio_tracks(),
     }
+
+
+def get_or_generate_synth_preview(genre_id: str) -> Path:
+    """Gera e faz cache de uma prévia WAV de 16s para qualquer trilha livre IA (synth:*)."""
+    ensure_dirs()
+    gid = (genre_id or "").strip().lower()
+    if gid not in GENRE_MUSIC_PROFILES:
+        raise ValueError(f"Gênero musical desconhecido: {genre_id}")
+    prev_dir = CACHE_DIR / "synth_previews"
+    prev_dir.mkdir(parents=True, exist_ok=True)
+    wav_path = (prev_dir / f"{gid}.wav").resolve()
+    if wav_path.parent != prev_dir.resolve():
+        raise ValueError("Caminho inválido.")
+    if not wav_path.exists() or wav_path.stat().st_size < 4096:
+        generate_theme_music(gid, 16.0, wav_path)
+    return wav_path
+
+
+def fetch_audio_preview_bytes(url: str) -> tuple[bytes, str]:
+    """Proxy seguro (com allowlist SSRF) para reproduzir prévias de áudio no navegador sem bloqueio CORS."""
+    clean_url = (url or "").strip()
+    if not _is_allowed_audio_url(clean_url):
+        raise ValueError("URL de prévia não autorizada.")
+    hdr = {"User-Agent": "ClipForgeStudio/2.0 (+local)"}
+    resp = httpx.get(clean_url, headers=hdr, follow_redirects=True, timeout=20.0)
+    if resp.status_code != 200 or not resp.content:
+        raise RuntimeError(f"Não foi possível carregar prévia (HTTP {resp.status_code}).")
+    if len(resp.content) > 25 * 1024 * 1024:
+        raise RuntimeError("Prévia excede o limite de 25 MB.")
+    ctype = (resp.headers.get("content-type") or "audio/mpeg").split(";")[0].strip()
+    if not ctype.startswith("audio/"):
+        ctype = "audio/mpeg"
+    return resp.content, ctype

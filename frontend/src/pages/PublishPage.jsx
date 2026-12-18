@@ -985,12 +985,22 @@ export default function PublishPage({
                             </label>
                           </div>
 
-                          {isUploadedTrack && (
-                            <audio
-                              controls
-                              src={`/api/clips/studio/audio-tracks/${encodeURIComponent(mcfg.track)}`}
-                              className="w-full h-8"
-                            />
+                          {mcfg.track && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] text-fuchsia-300 font-semibold">
+                                ▶ Ouvir prévia desta música antes de publicar:
+                              </div>
+                              <audio
+                                key={mcfg.track}
+                                controls
+                                src={
+                                  isUploadedTrack
+                                    ? `/api/clips/studio/audio-tracks/${encodeURIComponent(mcfg.track)}`
+                                    : `/api/publish/music-preview/synth/${encodeURIComponent(String(mcfg.track).replace(/^synth:/, ''))}`
+                                }
+                                className="w-full h-9"
+                              />
+                            </div>
                           )}
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

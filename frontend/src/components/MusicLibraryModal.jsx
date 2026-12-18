@@ -47,6 +47,10 @@ export default function MusicLibraryModal({
   // Player inline (1 faixa por vez, estilo Instagram Reels)
   const audioRef = useRef(null)
   const [playingId, setPlayingId] = useState(null)
+  const [loadingAudioId, setLoadingAudioId] = useState(null)
+  const [playingItem, setPlayingItem] = useState(null)
+  const [currentTimeSec, setCurrentTimeSec] = useState(0)
+  const [durationSec, setDurationSec] = useState(0)
   const [progress, setProgress] = useState(0)
 
   const stopPlayback = () => {
@@ -55,6 +59,10 @@ export default function MusicLibraryModal({
       audioRef.current.currentTime = 0
     }
     setPlayingId(null)
+    setLoadingAudioId(null)
+    setPlayingItem(null)
+    setCurrentTimeSec(0)
+    setDurationSec(0)
     setProgress(0)
   }
 
@@ -111,7 +119,7 @@ export default function MusicLibraryModal({
 
   const togglePlay = (item) => {
     if (!item.preview_url) {
-      notify?.('Trilha IA sintetizada na hora do envio — clique em "Usar Áudio" para aplicar!', 'info')
+      notify?.('Esta faixa não possui prévia disponível.', 'info')
       return
     }
     const el = audioRef.current
@@ -119,17 +127,25 @@ export default function MusicLibraryModal({
     if (playingId === item.id) {
       el.pause()
       setPlayingId(null)
+      setLoadingAudioId(null)
       return
     }
+    setLoadingAudioId(item.id)
+    setPlayingItem(item)
+    setProgress(0)
+    setCurrentTimeSec(0)
     el.src = item.preview_url
-    el.currentTime = 0
-    el.play().then(() => {
-      setPlayingId(item.id)
-      setProgress(0)
-    }).catch(() => {
-      notify?.('Não foi possível reproduzir esta prévia no navegador. Tente clicar em "Usar Áudio" ou escolha outra faixa.', 'error')
-      setPlayingId(null)
-    })
+    el.load()
+    el.play()
+      .then(() => {
+        setPlayingId(item.id)
+        setLoadingAudioId(null)
+      })
+      .catch(() => {
+        notify?.('Não foi possível reproduzir esta prévia. Tente outra faixa.', 'error')
+        setPlayingId(null)
+        setLoadingAudioId(null)
+      })
   }
 
   const handleUseTrack = async (item) => {
@@ -155,7 +171,7 @@ export default function MusicLibraryModal({
     setImportingId(item.id)
     try {
       const res = await api.importCatalogMusic({
-        url: item.preview_url,
+        url: item.raw_url || item.preview_url,
         title: item.title,
         artist: item.artist,
         source: item.source,
@@ -216,12 +232,15 @@ export default function MusicLibraryModal({
         onTimeUpdate={(e) => {
           const el = e.currentTarget
           if (el.duration && isFinite(el.duration)) {
+            setCurrentTimeSec(el.currentTime)
+            setDurationSec(el.duration)
             setProgress((el.currentTime / el.duration) * 100)
           }
         }}
         onEnded={() => {
           setPlayingId(null)
           setProgress(0)
+          setCurrentTimeSec(0)
         }}
       />
 
@@ -456,34 +475,57 @@ export default function MusicLibraryModal({
                       </div>
                     </div>
 
-                    {/* Botão Usar Áudio */}
-                    <button
-                      type="button"
-                      disabled={Boolean(importingId)}
-                      onClick={() => handleUseTrack(item)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold shrink-0 cursor-pointer transition-all ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-zinc-100 hover:bg-white text-zinc-950'
-                      }`}
-                    >
-                      {isImporting ? (
-                        <>
+                    {/* Botões explícitos: Ouvir Prévia + Usar Áudio */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => togglePlay(item)}
+                        disabled={!item.preview_url || loadingAudioId === item.id}
+                        title={isPlaying ? 'Pausar prévia' : 'Ouvir prévia antes de adicionar'}
+                        className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
+                          isPlaying
+                            ? 'bg-fuchsia-600 border-fuchsia-400 text-white'
+                            : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-fuchsia-200'
+                        }`}
+                      >
+                        {loadingAudioId === item.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Baixando...
-                        </>
-                      ) : isSelected ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          Em uso
-                        </>
-                      ) : (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          Usar
-                        </>
-                      )}
-                    </button>
+                        ) : isPlaying ? (
+                          <Pause className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        )}
+                        <span className="hidden sm:inline">{isPlaying ? 'Pausar' : 'Ouvir'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(importingId)}
+                        onClick={() => handleUseTrack(item)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                          isSelected
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-zinc-100 hover:bg-white text-zinc-950'
+                        }`}
+                      >
+                        {isImporting ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Baixando...
+                          </>
+                        ) : isSelected ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            Em uso
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            Usar
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Barra de progresso ao vivo enquanto toca */}
@@ -500,6 +542,46 @@ export default function MusicLibraryModal({
             })
           )}
         </div>
+
+        {/* Mini-player fixo quando alguma faixa estiver tocando */}
+        {playingItem && (
+          <div className="px-4 py-2.5 bg-fuchsia-950/40 border-t border-fuchsia-500/30 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => togglePlay(playingItem)}
+              className="w-8 h-8 rounded-full bg-fuchsia-600 hover:bg-fuchsia-500 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              {playingId === playingItem.id ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </button>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-white truncate">
+                  {playingItem.title} · <span className="text-fuchsia-300 font-normal">{playingItem.artist}</span>
+                </span>
+                <span className="font-mono text-zinc-400 shrink-0">
+                  {formatSec(currentTimeSec) || '0:00'} / {formatSec(durationSec || playingItem.duration_sec) || '0:30'}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={durationSec || 30}
+                step={0.2}
+                value={currentTimeSec}
+                onChange={(e) => {
+                  const t = Number(e.target.value)
+                  if (audioRef.current) audioRef.current.currentTime = t
+                  setCurrentTimeSec(t)
+                }}
+                className="w-full h-1 accent-fuchsia-400 cursor-pointer"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Rodapé com opção Substituir Áudio Original + Upload MP3 */}
         <div className="px-4 py-3 bg-zinc-900/90 border-t border-zinc-800 space-y-2">
