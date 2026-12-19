@@ -238,8 +238,24 @@ def find_ffprobe() -> str | None:
 
 
 def apply_ytdlp_auth_options(ydl_opts: dict[str, Any]) -> dict[str, Any]:
-    """Aplica autenticação oficial do yt-dlp (cookies.txt enviado pelo usuário ou navegador selecionado)
-    quando configurada em Configurações → Fontes & Downloads."""
+    """Aplica runtime JS oficial (Node/Deno + yt-dlp-ejs para decodificar player do YouTube)
+    e autenticação oficial do yt-dlp (cookies.txt enviado pelo usuário ou navegador selecionado)."""
+    # Habilita Node.js / Deno se disponíveis para o yt-dlp-ejs decodificar os formatos do YouTube
+    js_rt: dict[str, dict[str, Any]] = {}
+    node_bin = shutil.which("node")
+    if not node_bin and os.name == "nt":
+        for cand in (r"C:\Program Files\nodejs\node.exe", r"C:\Program Files (x86)\nodejs\node.exe"):
+            if Path(cand).exists():
+                node_bin = cand
+                break
+    if node_bin:
+        js_rt["node"] = {"path": node_bin}
+    deno_bin = shutil.which("deno")
+    if deno_bin:
+        js_rt["deno"] = {"path": deno_bin}
+    if js_rt:
+        ydl_opts.setdefault("js_runtimes", js_rt)
+
     if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 20:
         ydl_opts["cookiefile"] = str(COOKIES_FILE)
         return ydl_opts

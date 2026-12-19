@@ -159,7 +159,7 @@ def download_media(
             on_progress(100.0)
 
     ydl_opts: dict[str, Any] = {
-        "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080]/best",
+        "format": "bestvideo[height<=1920][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1920]+bestaudio/best[ext=mp4]/best",
         "merge_output_format": "mp4",
         "outtmpl": out_template,
         "noplaylist": True,
