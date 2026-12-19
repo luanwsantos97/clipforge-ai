@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cpu, Activity, Radar, Save, ExternalLink, CheckCircle2, ShieldCheck, Flame } from 'lucide-react'
+import { Cpu, Activity, Radar, Save, ExternalLink, CheckCircle2, ShieldCheck, Flame, KeyRound, Upload, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import AIProvidersPage from './AIProvidersPage'
 import EnvironmentPage from './EnvironmentPage'
@@ -17,8 +17,15 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
     twitch_client_id: settings?.radar?.twitch_client_id || '',
     twitch_client_secret: settings?.radar?.twitch_client_secret || '',
     tiktok_cooldown_minutes: settings?.radar?.tiktok_cooldown_minutes || 15,
+    cookies_browser: settings?.radar?.cookies_browser || '',
   })
   const [savingRadar, setSavingRadar] = useState(false)
+  const [cookiesStatus, setCookiesStatus] = useState({ has_file: false, size_kb: 0, browser: '' })
+  const [uploadingCookies, setUploadingCookies] = useState(false)
+
+  useEffect(() => {
+    api.getCookiesStatus().then(setCookiesStatus).catch(() => {})
+  }, [])
 
   useEffect(() => {
     setRadarCfg({
@@ -27,8 +34,35 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
       twitch_client_id: settings?.radar?.twitch_client_id || '',
       twitch_client_secret: settings?.radar?.twitch_client_secret || '',
       tiktok_cooldown_minutes: settings?.radar?.tiktok_cooldown_minutes || 15,
+      cookies_browser: settings?.radar?.cookies_browser || '',
     })
   }, [settings?.radar])
+
+  const handleUploadCookies = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setUploadingCookies(true)
+    try {
+      const res = await api.uploadCookiesFile(file)
+      setCookiesStatus((prev) => ({ ...prev, has_file: res.has_file, size_kb: res.size_kb }))
+      notify('Arquivo cookies.txt salvo! Seus downloads do YouTube/IG/FB agora usarão sua sessão autenticada.')
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setUploadingCookies(false)
+      e.target.value = ''
+    }
+  }
+
+  const handleDeleteCookies = async () => {
+    try {
+      await api.deleteCookiesFile()
+      setCookiesStatus((prev) => ({ ...prev, has_file: false, size_kb: 0 }))
+      notify('Arquivo cookies.txt removido.')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
 
   const handleSaveRadar = async () => {
     setSavingRadar(true)
@@ -39,9 +73,10 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
         twitch_client_id: radarCfg.twitch_client_id.trim(),
         twitch_client_secret: radarCfg.twitch_client_secret.trim(),
         tiktok_cooldown_minutes: Math.max(5, Number(radarCfg.tiktok_cooldown_minutes || 15)),
+        cookies_browser: radarCfg.cookies_browser || '',
       })
       if (onSettingsUpdated) await onSettingsUpdated()
-      notify('Configurações das Fontes do Radar salvas!')
+      notify('Configurações das Fontes e Downloads salvas!')
     } catch (err) {
       notify(err.message, 'error')
     } finally {
@@ -72,7 +107,7 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
           }`}
         >
           <Radar className="w-3.5 h-3.5" />
-          Fontes do Radar
+          Fontes &amp; Downloads
         </button>
         <button
           onClick={() => setSubTab('viral')}
@@ -116,6 +151,95 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
 
       {subTab === 'radar' && (
         <div className="space-y-5 max-w-4xl">
+          {/* Autenticação Oficial para Downloads (YouTube / Instagram / Facebook) */}
+          <div className="rounded-2xl bg-zinc-900/70 border border-amber-500/35 p-5 space-y-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-amber-400" />
+                  Autenticação para Downloads (YouTube / Instagram / Facebook)
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                  Quando o YouTube exibir <code>&quot;Sign in to confirm you&apos;re not a bot&quot;</code> ou o Instagram/Facebook pedir login, conecte aqui os cookies da sua própria conta (recurso oficial do <code>yt-dlp</code>). Tudo fica salvo apenas no seu PC (<code>data/yt_cookies.txt</code>).
+                </p>
+              </div>
+              {cookiesStatus.has_file && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs font-semibold shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  cookies.txt ativo ({cookiesStatus.size_kb} KB)
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Opção 1: Enviar cookies.txt (Mais confiável no Windows!) */}
+              <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-2.5">
+                <div className="text-xs font-semibold text-amber-200">
+                  Opção 1 (Recomendada): Enviar arquivo <code>cookies.txt</code>
+                </div>
+                <ol className="text-[11px] text-zinc-400 space-y-1 list-decimal list-inside leading-relaxed">
+                  <li>Abra o YouTube logado na sua conta no Chrome ou Edge.</li>
+                  <li>Use a extensão <strong>Get cookies.txt LOCALLY</strong> e clique em <strong>Export</strong>.</li>
+                  <li>Envie o arquivo <code>.txt</code> baixado clicando no botão abaixo:</li>
+                </ol>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingCookies ? 'Enviando...' : cookiesStatus.has_file ? 'Atualizar cookies.txt' : 'Enviar cookies.txt'}
+                    <input
+                      type="file"
+                      accept=".txt"
+                      onChange={handleUploadCookies}
+                      className="hidden"
+                    />
+                  </label>
+                  {cookiesStatus.has_file && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteCookies}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 text-red-300 text-xs font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remover
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Opção 2: Ler cookies direto do navegador */}
+              <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-2.5">
+                <div className="text-xs font-semibold text-zinc-200">
+                  Opção 2: Ler cookies direto do navegador
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Usado automaticamente caso você não envie um <code>cookies.txt</code>. No Windows, o <strong>Firefox</strong> funciona mesmo aberto; já Chrome/Edge podem exigir o navegador fechado (por isso a Opção 1 é mais prática).
+                </p>
+                <div className="flex items-center gap-2 pt-1">
+                  <select
+                    value={radarCfg.cookies_browser}
+                    onChange={(e) => setRadarCfg({ ...radarCfg, cookies_browser: e.target.value })}
+                    className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+                  >
+                    <option value="">Desativado (usar apenas cookies.txt)</option>
+                    <option value="firefox">Firefox</option>
+                    <option value="edge">Microsoft Edge</option>
+                    <option value="chrome">Google Chrome</option>
+                    <option value="brave">Brave</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleSaveRadar}
+                    disabled={savingRadar}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Salvar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Fontes gratuitas sem chave já ativas */}
           <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-5 space-y-3">
             <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">

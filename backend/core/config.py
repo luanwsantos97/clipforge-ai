@@ -22,6 +22,7 @@ AUDIO_TRACKS_DIR = DATA_DIR / "audio_tracks"
 AI_SERIES_DIR = DATA_DIR / "ai_series"
 IMAGE_POSTS_DIR = DATA_DIR / "image_posts"
 SETTINGS_FILE = DATA_DIR / "settings.json"
+COOKIES_FILE = DATA_DIR / "yt_cookies.txt"
 
 ALL_DATA_DIRS = (
     DATA_DIR,
@@ -155,6 +156,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "twitch_client_secret": "",
         "tiktok_cooldown_minutes": 15,
         "tiktok_tag_last_checked": {},
+        "cookies_browser": "",
     },
 }
 
@@ -233,3 +235,18 @@ def find_ffmpeg() -> str | None:
 
 def find_ffprobe() -> str | None:
     return _find_binary("ffprobe")
+
+
+def apply_ytdlp_auth_options(ydl_opts: dict[str, Any]) -> dict[str, Any]:
+    """Aplica autenticação oficial do yt-dlp (cookies.txt enviado pelo usuário ou navegador selecionado)
+    quando configurada em Configurações → Fontes & Downloads."""
+    if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 20:
+        ydl_opts["cookiefile"] = str(COOKIES_FILE)
+        return ydl_opts
+    try:
+        browser = str((load_settings().get("radar") or {}).get("cookies_browser") or "").strip().lower()
+        if browser in {"firefox", "edge", "chrome", "brave", "opera", "chromium"}:
+            ydl_opts["cookiesfrombrowser"] = (browser,)
+    except Exception:
+        pass
+    return ydl_opts

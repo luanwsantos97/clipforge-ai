@@ -31,6 +31,13 @@ export const api = {
   clearDownloaderHistory: () => request('/api/downloader/clear', { method: 'POST' }),
   getPresets: () => request('/api/presets'),
   getSettings: () => request('/api/settings'),
+  getCookiesStatus: () => request('/api/settings/cookies-status'),
+  uploadCookiesFile: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request('/api/settings/cookies-upload', { method: 'POST', body: fd })
+  },
+  deleteCookiesFile: () => request('/api/settings/cookies-file', { method: 'DELETE' }),
   updateSettings: (section, body) =>
     request(`/api/settings/${section}`, {
       method: 'PUT',

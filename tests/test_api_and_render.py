@@ -395,4 +395,37 @@ def test_direct_video_downloader_to_library(monkeypatch, tmp_path: Path):
         client.delete(f"/api/clips/{clip_tpl_id}")
 
 
+def test_cookies_auth_upload_status_and_ydl_opts(monkeypatch, tmp_path: Path):
+    import backend.api.routes_settings as rs
+    import backend.core.config as cfg
+
+    fake_cookies = tmp_path / "yt_cookies.txt"
+    monkeypatch.setattr(cfg, "COOKIES_FILE", fake_cookies)
+    monkeypatch.setattr(rs, "COOKIES_FILE", fake_cookies)
+
+    r0 = client.get("/api/settings/cookies-status")
+    assert r0.status_code == 200
+    assert r0.json()["has_file"] is False
+
+    # Rejeita arquivo que não é Netscape cookies
+    r_bad = client.post("/api/settings/cookies-upload", files={"file": ("bad.txt", b"hello world without tabs or header", "text/plain")})
+    assert r_bad.status_code == 400
+
+    # Aceita arquivo Netscape válido
+    sample = b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tfake_sid\n"
+    r_ok = client.post("/api/settings/cookies-upload", files={"file": ("cookies.txt", sample, "text/plain")})
+    assert r_ok.status_code == 200
+    assert r_ok.json()["has_file"] is True
+
+    opts: dict = {}
+    cfg.apply_ytdlp_auth_options(opts)
+    assert opts.get("cookiefile") == str(fake_cookies)
+
+    # Remove arquivo
+    r_del = client.delete("/api/settings/cookies-file")
+    assert r_del.status_code == 200
+    assert r_del.json()["has_file"] is False
+
+
+
 

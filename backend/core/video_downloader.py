@@ -19,6 +19,7 @@ from typing import Any, Callable
 from backend.core.config import (
     CACHE_DIR,
     CLIPS_DIR,
+    apply_ytdlp_auth_options,
     ensure_dirs,
     find_ffmpeg,
     load_settings,
@@ -90,12 +91,24 @@ def _probe_media(path: Path) -> dict[str, Any]:
 def _friendly_download_error(exc: Exception, platform: str) -> str:
     msg = str(exc or "").strip()
     low = msg.lower()
-    if "login" in low or "sign in" in low or "cookies" in low or "authentication" in low or "private" in low:
+    if "not a bot" in low or "confirm you" in low or "login" in low or "sign in" in low or "cookies" in low or "authentication" in low or "private" in low:
+        if platform == "youtube":
+            return (
+                "O YouTube pediu confirmação de conta ('Sign in to confirm you're not a bot'). "
+                "Abra Configurações → Fontes & Downloads → Autenticação de Downloads e envie seu arquivo cookies.txt "
+                "(ou selecione seu navegador) para baixar autenticado."
+            )
         if platform == "instagram":
-            return "Este vídeo do Instagram exige login ou é privado. Tente um Reel público."
+            return (
+                "Este vídeo do Instagram exige login ou é privado. Para baixar Reels que pedem conta, "
+                "envie seu cookies.txt em Configurações → Fontes & Downloads."
+            )
         if platform == "facebook":
-            return "Este vídeo do Facebook exige login ou é privado. Tente um vídeo/Reel público."
-        return "Este link exige login/autenticação para download."
+            return (
+                "Este vídeo do Facebook exige login ou é privado. Para baixar vídeos que pedem conta, "
+                "envie seu cookies.txt em Configurações → Fontes & Downloads."
+            )
+        return "Este link exige login/autenticação para download. Envie seu cookies.txt em Configurações → Fontes & Downloads."
     if "unavailable" in low or "not available" in low or "404" in low:
         return "Vídeo indisponível, removido ou link inválido."
     if "unsupported url" in low:
@@ -173,6 +186,7 @@ def download_video_to_library(
             )
         },
     }
+    apply_ytdlp_auth_options(ydl_opts)
 
     extracted_title = ""
     extracted_uploader = ""

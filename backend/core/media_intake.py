@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from backend.core.config import CACHE_DIR, ensure_dirs, find_ffmpeg, find_ffprobe
+from backend.core.config import CACHE_DIR, apply_ytdlp_auth_options, ensure_dirs, find_ffmpeg, find_ffprobe
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -171,14 +171,25 @@ def download_media(
     ffmpeg = find_ffmpeg()
     if ffmpeg:
         ydl_opts["ffmpeg_location"] = str(Path(ffmpeg).parent)
+    apply_ytdlp_auth_options(ydl_opts)
 
     if on_log:
         on_log(f"Iniciando download via yt-dlp: {url}")
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        if info and info.get("is_live"):
-            raise RuntimeError("Lives ao vivo em andamento não são suportadas. Use o link da VOD.")
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if info and info.get("is_live"):
+                raise RuntimeError("Lives ao vivo em andamento não são suportadas. Use o link da VOD.")
+    except Exception as exc:
+        low = str(exc).lower()
+        if "confirm you" in low or "not a bot" in low or "sign in" in low or "cookies" in low:
+            raise RuntimeError(
+                "YouTube/plataforma pediu login para confirmar sua conta ('Sign in to confirm you're not a bot'). "
+                "Abra Configurações → Fontes & Downloads → Autenticação de Downloads e envie seu arquivo cookies.txt "
+                "(ou escolha seu navegador) para baixar autenticado com sua conta."
+            ) from exc
+        raise
 
     for cand in downloads_dir.glob(f"{url_hash}.*"):
         if cand.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"} and cand.stat().st_size > 0:

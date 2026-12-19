@@ -13,6 +13,7 @@ from backend.core.config import (
     BRAND_DIR,
     CACHE_DIR,
     CLIPS_DIR,
+    COOKIES_FILE,
     EXPORTS_DIR,
     TRANSCRIPTS_DIR,
     ensure_dirs,
@@ -49,10 +50,53 @@ def get_all_settings() -> dict[str, Any]:
 
 @router.put("/settings/{section}")
 def patch_settings_section(section: str, body: dict[str, Any]) -> dict[str, Any]:
-    if section not in {"ai", "transcription", "studio", "brand", "viral"}:
+    if section not in {"ai", "transcription", "studio", "brand", "viral", "radar"}:
         raise HTTPException(status_code=400, detail=f"Seção inválida: {section}")
     updated = update_section(section, body)
     return {section: updated[section]}
+
+
+@router.get("/settings/cookies-status")
+def get_cookies_status() -> dict[str, Any]:
+    """Retorna o status da autenticação oficial do yt-dlp (cookies.txt ou navegador)."""
+    ensure_dirs()
+    has_file = COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 20
+    size_kb = round(COOKIES_FILE.stat().st_size / 1024, 1) if has_file else 0.0
+    browser = str((load_settings().get("radar") or {}).get("cookies_browser") or "").strip().lower()
+    return {"has_file": has_file, "size_kb": size_kb, "browser": browser}
+
+
+@router.post("/settings/cookies-upload")
+async def upload_cookies_file(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Recebe o arquivo cookies.txt (formato Netscape) exportado pelo próprio usuário."""
+    ensure_dirs()
+    raw = await file.read()
+    if not raw or len(raw) < 20:
+        raise HTTPException(status_code=400, detail="Arquivo cookies.txt vazio ou inválido.")
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Arquivo muito grande (máximo 5 MB).")
+    try:
+        text = raw.decode("utf-8", errors="replace")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Não foi possível ler o arquivo de texto.") from exc
+    if "\t" not in text and "netscape" not in text.lower():
+        raise HTTPException(
+            status_code=400,
+            detail="O arquivo não parece um cookies.txt no formato Netscape (use a extensão 'Get cookies.txt LOCALLY').",
+        )
+    COOKIES_FILE.write_bytes(raw)
+    return {
+        "ok": True,
+        "has_file": True,
+        "size_kb": round(len(raw) / 1024, 1),
+    }
+
+
+@router.delete("/settings/cookies-file")
+def delete_cookies_file() -> dict[str, Any]:
+    """Remove o arquivo cookies.txt salvo localmente."""
+    COOKIES_FILE.unlink(missing_ok=True)
+    return {"ok": True, "has_file": False, "size_kb": 0.0}
 
 
 @router.post("/viral/profiles/{profile_id}/avatar")
