@@ -573,6 +573,42 @@ READY_PROMPTS: list[dict[str, Any]] = [
         "cta_mode": "comment_debate",
         "premise": "Mini-série visual explorando os cenários mais paradisíacos do planeta: bangalôs sobre águas cristalinas nas Maldivas, lagoas de Bora Bora, vales esmeralda nos Alpes Suíços e praias secretas da Grécia, com narração envolvente que faz o público salvar e marcar quem levaria nessa viagem.",
     },
+    {
+        "id": "viagens_novela_mochilao_virada",
+        "genre": "viagens",
+        "title": "Largue Tudo e Foi Conhecer o Mundo com Uma Mochila (Diário em Capítulos)",
+        "chapters": 4,
+        "visual_style": "paradise_4k",
+        "cta_mode": "follow_next",
+        "premise": "Depois de perder o emprego que sugava sua alma, uma jovem decide vender tudo e embarcar numa viagem solo por quatro paraísos inesperados — da Costa Amalfitana na Itália às ilhas secretas da Tailândia — descobrindo que o maior destino era reencontrar a si mesma.",
+    },
+    {
+        "id": "viagens_ilhas_secretas_mundo",
+        "genre": "viagens",
+        "title": "Ilhas Secretas e Vilarejos Mágicos Que Quase Ninguém Conhece",
+        "chapters": 4,
+        "visual_style": "paradise_4k",
+        "cta_mode": "comment_debate",
+        "premise": "Uma expedição fascinante revelando vilarejos escondidos entre montanhas e ilhas isoladas de águas azul-turquesa: Hallstatt na Áustria, Ilhas Faroé no Atlântico Norte, Socotra no Oceano Índico e vilas de pedra na Grécia — cada capítulo termina com um destino mais surreal que o anterior.",
+    },
+    {
+        "id": "viagens_carta_misteriosa_europa",
+        "genre": "viagens",
+        "title": "A Herança das 4 Passagens (Novela de Viagem pelo Mundo)",
+        "chapters": 4,
+        "visual_style": "cinematic",
+        "cta_mode": "follow_next",
+        "premise": "Antes de partir, um avô viajante deixa para o neto apenas quatro envelopes lacrados com passagens só de ida — para Lisboa, Santorini, Kyoto e Patagônia — e a promessa de que em cada destino existe uma pista que vai mudar sua história para sempre.",
+    },
+    {
+        "id": "viagens_estradas_mais_bonitas",
+        "genre": "viagens",
+        "title": "As Estradas e Trens Mais Espetaculares do Planeta",
+        "chapters": 3,
+        "visual_style": "paradise_4k",
+        "cta_mode": "comment_debate",
+        "premise": "Embarque nos trajetos de trem e estradas panorâmicas mais impressionantes do mundo: o trem vermelho cruzando viadutos nevados nos Alpes Suíços, a estrada costeira da Noruega sobre o mar e as falésias douradas da Rota Vicentina — cenários que parecem filme.",
+    },
 ]
 
 RETRO_CATEGORIES: list[dict[str, str]] = [

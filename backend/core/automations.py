@@ -164,13 +164,37 @@ AUTOMATION_PRESETS: list[dict[str, Any]] = [
         },
     },
     {
+        "preset_id": "novela_viagens_serie",
+        "name": "Série Viagens & Paraísos IA · 4 Capítulos em Sequência (4K Drone)",
+        "badge": "Viagens IA",
+        "mode": "ai_series",
+        "platforms": ["instagram"],
+        "schedule_type": "daily",
+        "run_at_time": "10:00",
+        "publish_first_now": True,
+        "post_count": 4,
+        "post_interval_hours": 3.0,
+        "caption_mode": "viral_foreign",
+        "config": {
+            "genre": "viagens",
+            "premise": "",
+            "num_chapters": 4,
+            "target_duration": 45,
+            "visual_style": "paradise_4k",
+            "image_engine": "auto",
+            "voice": "pt-BR-ThalitaMultilingualNeural",
+            "burn_subtitles": True,
+            "show_chapter_badge": True,
+        },
+    },
+    {
         "preset_id": "novela_retro_serie",
         "name": "Série Retrô Brasil 80/90/2000 · 3 Capítulos em Sequência",
         "badge": "Novela / Série",
         "mode": "ai_series",
         "platforms": ["instagram"],
         "schedule_type": "daily",
-        "run_at_time": "10:00",
+        "run_at_time": "10:30",
         "publish_first_now": True,
         "post_count": 3,
         "post_interval_hours": 3.0,
@@ -180,7 +204,7 @@ AUTOMATION_PRESETS: list[dict[str, Any]] = [
             "premise": "",
             "num_chapters": 3,
             "target_duration": 45,
-            "visual_style": "retro_90s",
+            "visual_style": "vhs_90s",
             "image_engine": "auto",
             "voice": "pt-BR-AntonioNeural",
             "burn_subtitles": True,
@@ -797,6 +821,7 @@ def _execute_radar_reels(rule: dict[str, Any], settings: dict[str, Any], log_fn)
 def _execute_ai_series(rule: dict[str, Any], settings: dict[str, Any], log_fn) -> dict[str, Any]:
     """Modo 2: Cria roteiro inédito de Novela/Série IA -> Renderiza Capítulos 1..N -> Agenda em sequência exata."""
     from backend.core.ai_video_studio import (
+        READY_PROMPTS,
         generate_series_script,
         pick_random_retro_prompt,
         render_series_chapter,
@@ -807,7 +832,8 @@ def _execute_ai_series(rule: dict[str, Any], settings: dict[str, Any], log_fn) -
     genre = str(cfg.get("genre") or "novela")
     num_chapters = max(1, min(8, int(cfg.get("num_chapters") or rule.get("post_count") or 3)))
     target_duration = max(25, min(75, int(cfg.get("target_duration") or 45)))
-    visual_style = str(cfg.get("visual_style") or ("retro_90s" if genre == "nostalgia_retro" else "cinematic"))
+    default_style = "paradise_4k" if genre == "viagens" else ("vhs_90s" if genre == "nostalgia_retro" else "cinematic")
+    visual_style = str(cfg.get("visual_style") or default_style)
     image_engine = str(cfg.get("image_engine") or "auto")
     voice = str(cfg.get("voice") or "pt-BR-AntonioNeural")
     burn_subs = bool(cfg.get("burn_subtitles", True))
@@ -820,6 +846,18 @@ def _execute_ai_series(rule: dict[str, Any], settings: dict[str, Any], log_fn) -
             picked = pick_random_retro_prompt(category="all", decade="all", use_ai=False, ai_cfg=ai_cfg)
             premise = str(picked.get("premise") or picked.get("title") or "Memórias nostálgicas dos anos 90 no Brasil")
             log_fn(f"Tema Retrô sorteado automaticamente: {picked.get('title')}")
+        elif genre == "viagens":
+            import random
+            travel_pool = [p for p in READY_PROMPTS if p.get("genre") == "viagens"]
+            ideas = suggest_series_ideas(genre="viagens", language="pt", ai_cfg=ai_cfg)
+            if ideas:
+                premise = str((ideas[0].get("premise") if isinstance(ideas[0], dict) else ideas[0]))
+            elif travel_pool:
+                picked_t = random.choice(travel_pool)
+                premise = str(picked_t.get("premise") or picked_t.get("title"))
+            else:
+                premise = "Os 4 paraísos escondidos na Terra com águas tão cristalinas que parecem irreais."
+            log_fn(f"Premissa de Viagens selecionada automaticamente: {premise[:85]}...")
         else:
             ideas = suggest_series_ideas(genre=genre, language="pt", ai_cfg=ai_cfg)
             premise = str((ideas[0].get("premise") if isinstance(ideas[0], dict) else ideas[0])) if ideas else f"História envolvente de {genre} em capítulos com reviravoltas."

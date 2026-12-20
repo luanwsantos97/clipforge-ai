@@ -86,14 +86,15 @@ const MODE_META = {
 }
 
 const SERIES_GENRES = [
+  { id: 'viagens', label: 'Viagens & Paisagens Paradisíacas' },
   { id: 'novela', label: 'Novela / Drama Emocional' },
-  { id: 'nostalgia_retro', label: 'Retrô & Nostalgia Brasil (Anos 80/90/2000)' },
-  { id: 'fe_milagre', label: 'Fé / Milagre / Superação' },
+  { id: 'nostalgia_retro', label: 'Retrô & Nostalgia Brasil (Anos 50 a 2000)' },
+  { id: 'fe', label: 'Fé / Milagre / Superação' },
   { id: 'suspense', label: 'Suspense / Mistério / Terror' },
   { id: 'motivacional', label: 'Motivacional / Virada de Vida' },
   { id: 'curiosidades', label: 'Curiosidades / Mistérios Reais' },
-  { id: 'receita_historia', label: 'Receita + História que Converte' },
-  { id: 'anime_fantasia', label: 'Anime / Fantasia Épica' },
+  { id: 'receitas', label: 'Receita + História que Converte' },
+  { id: 'anime', label: 'Anime / Fantasia Épica' },
 ]
 
 const SERIES_VOICES = [
@@ -156,11 +157,11 @@ function buildDefaultForm(profileId = '') {
       music_replace_original: false,
       music_audio_name: '',
       // ai_series
-      genre: 'nostalgia_retro',
+      genre: 'viagens',
       premise: '',
-      num_chapters: 3,
+      num_chapters: 4,
       target_duration: 45,
-      visual_style: 'retro_90s',
+      visual_style: 'paradise_4k',
       image_engine: 'auto',
       voice: 'pt-BR-AntonioNeural',
       burn_subtitles: true,
@@ -1265,8 +1266,15 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                   <div>
                     <label className="block text-[11px] text-zinc-400 mb-1">Gênero da Série</label>
                     <select
-                      value={form.config.genre || 'nostalgia_retro'}
-                      onChange={(e) => setCfg('genre', e.target.value)}
+                      value={form.config.genre || 'viagens'}
+                      onChange={(e) => {
+                        const g = e.target.value
+                        setCfg('genre', g)
+                        if (g === 'viagens') setCfg('visual_style', 'paradise_4k')
+                        else if (g === 'nostalgia_retro') setCfg('visual_style', 'vhs_90s')
+                        else if (g === 'suspense') setCfg('visual_style', 'dark_suspense')
+                        else if (g === 'anime') setCfg('visual_style', 'anime')
+                      }}
                       className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                     >
                       {SERIES_GENRES.map((g) => (
@@ -1331,11 +1339,16 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                       onChange={(e) => setCfg('visual_style', e.target.value)}
                       className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                     >
+                      <option value="paradise_4k">Paisagens Paradisíacas 4K Drone</option>
                       <option value="cinematic">Cinematográfico Realista</option>
-                      <option value="retro_90s">Retrô Analógico Anos 80/90</option>
-                      <option value="dark_mystery">Suspense Sombrio</option>
-                      <option value="anime">Anime Vibrante</option>
-                      <option value="epic_golden">Épico / Luz Dourada</option>
+                      <option value="vhs_90s">VHS / TV de Tubo (Anos 80 &amp; 90)</option>
+                      <option value="kodak_80s">Álbum de Fotos Kodak (Anos 80)</option>
+                      <option value="vintage_50s_70s">Vintage Clássico 35mm (Anos 50–70)</option>
+                      <option value="retro_2000s">Nostalgia Anos 2000 (Y2K)</option>
+                      <option value="dark_suspense">Dark / Suspense Noir</option>
+                      <option value="anime">Anime Cinematográfico</option>
+                      <option value="pixar_3d">3D Estilizado / Animação</option>
+                      <option value="painting">Pintura Dramática / Épica</option>
                     </select>
                   </div>
                 </div>
