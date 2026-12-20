@@ -186,6 +186,7 @@ def capture_new_download_for_post(post_id: str, body: dict[str, Any] | None = No
     source_tag = str(payload.get("source_label") or "web_pro_capture")
     post["image_engine"] = source_tag
     post["is_ai_image"] = True
+    post["awaiting_nano_banana"] = False
     saved = save_image_post(post)
     return {"captured": True, "filename": newest.name, "post": saved}
 
@@ -297,6 +298,7 @@ async def upload_post_base_image(post_id: str, file: UploadFile = File(...)) -> 
     )
     post["image_engine"] = "upload_pro"
     post["is_ai_image"] = True
+    post["awaiting_nano_banana"] = False
     return {"post": save_image_post(post)}
 
 

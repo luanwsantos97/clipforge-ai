@@ -318,6 +318,30 @@ def test_execute_image_posts_and_library_drip(tmp_path: Path, monkeypatch):
     assert res_img["published_now"] == 1
     assert res_img["scheduled"] == 1
 
+    # 1b) Modo Nano Banana Browser (gemini_web_pro): NUNCA publica placeholder, enfileira p/ captura!
+    places_nb = iter([
+        {"place": "Bonito", "region": "Mato Grosso do Sul • MS", "topic": "rios cristalinos", "country_code": "BR", "country_name": "Brasil"},
+    ])
+    monkeypatch.setattr(world_places, "pick_random_world_place", lambda **kw: next(places_nb))
+    fb_called = []
+    monkeypatch.setattr(publisher, "publish_facebook_page_photo", lambda *a, **k: fb_called.append(True) or "should_not_call")
+    res_nb = automations._execute_image_posts(
+        {
+            "id": "auto_img_nb",
+            "mode": "image_posts",
+            "platforms": ["facebook"],
+            "publish_first_now": True,
+            "post_count": 1,
+            "post_interval_hours": 4.0,
+            "config": {"country_scope": "BR", "image_engine": "gemini_web_pro"},
+        },
+        {"viral": {}, "ai": {}},
+        lambda m: None,
+    )
+    assert res_nb["awaiting_nano_banana"] == 1
+    assert res_nb["published_now"] == 0
+    assert fb_called == []
+
     # 2) Library drip (pula já publicados e pega apenas inéditos)
     clips_dir = tmp_path / "clips_drip"
     clips_dir.mkdir()

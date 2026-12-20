@@ -237,8 +237,8 @@ AUTOMATION_PRESETS: list[dict[str, Any]] = [
     },
     {
         "preset_id": "curiosidades_mundo_img",
-        "name": "Posts de Imagem · Curiosidades do Mundo (4 Posts · a cada 4h)",
-        "badge": "Facebook Cloud",
+        "name": "Posts de Imagem · Curiosidades do Mundo (🍌 Nano Banana · 4 Posts)",
+        "badge": "Nano Banana",
         "mode": "image_posts",
         "platforms": ["facebook"],
         "schedule_type": "daily",
@@ -252,7 +252,7 @@ AUTOMATION_PRESETS: list[dict[str, Any]] = [
             "language": "pt",
             "aspect_ratio": "4:5",
             "badge_color_hex": "#DC2626",
-            "image_engine": "auto",
+            "image_engine": "gemini_web_pro",
         },
     },
     {
@@ -965,15 +965,28 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
         )
         created_posts.append(post)
 
+        is_now = publish_first_now and idx == 0
+        sched_dt = None
+        sched_ts: int | None = None
+        if not is_now:
+            offset_h = interval_h * (idx if publish_first_now else idx + 1)
+            sched_dt = (_local_now() + timedelta(hours=offset_h)).replace(second=0, microsecond=0)
+            sched_ts = int(sched_dt.astimezone(timezone.utc).timestamp())
+
+        # Modo Nano Banana Browser (ou se não houve imagem real válida): coloca na Fila de Captura Nano Banana
+        # SEM jamais publicar placeholder ou imagem nada a ver na Meta!
+        if image_engine == "gemini_web_pro" or post.get("image_engine") in ("awaiting_nano_banana", "placeholder"):
+            post["awaiting_nano_banana"] = True
+            post["planned_profile_id"] = (profile or {}).get("id")
+            post["planned_publish_now"] = bool(is_now)
+            post["planned_scheduled_for"] = sched_dt.isoformat() if sched_dt else None
+            save_image_post(post)
+            slot_txt = "publicar agora" if is_now else f"agendar {sched_dt.strftime('%d/%m %H:%M')}"
+            log_fn(f"🍌 Post '{p_name}' pronto na Fila Nano Banana ({slot_txt}) — clique em Gerar no Gemini PRO!")
+            continue
+
         # Publica ou agenda nativamente no Facebook Page se configurado
         if fb_id and fb_tok and "facebook" in (rule.get("platforms") or ["facebook"]):
-            is_now = publish_first_now and idx == 0
-            sched_dt = None
-            sched_ts: int | None = None
-            if not is_now:
-                offset_h = interval_h * (idx if publish_first_now else idx + 1)
-                sched_dt = (_local_now() + timedelta(hours=offset_h)).replace(second=0, microsecond=0)
-                sched_ts = int(sched_dt.astimezone(timezone.utc).timestamp())
             try:
                 card_jpg = IMAGE_POSTS_DIR / f"{post['id']}_card.jpg"
                 remote_id = publish_facebook_page_photo(
@@ -1006,11 +1019,20 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
         else:
             log_fn(f"✓ Post '{p_name}' salvo em Posts de Imagem (sem token Facebook ativo na página).")
 
+    awaiting_nb = len([p for p in created_posts if p.get("awaiting_nano_banana")])
+    if awaiting_nb:
+        summary_msg = (
+            f"{len(created_posts)} post(s) criados na Fila Nano Banana — abra no Gemini PRO (1 clique) para capturar e agendar na Meta!"
+        )
+    else:
+        summary_msg = f"{len(created_posts)} post(s) de imagem gerados · {pub_now} publicado agora · {sched} agendados na Meta."
+
     return {
         "created_posts": [p["id"] for p in created_posts],
         "published_now": pub_now,
         "scheduled": sched,
-        "summary": f"{len(created_posts)} post(s) de imagem gerados · {pub_now} publicado agora · {sched} agendados na Meta.",
+        "awaiting_nano_banana": awaiting_nb,
+        "summary": summary_msg,
     }
 
 

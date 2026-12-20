@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from backend.core.config import IMAGE_POSTS_DIR, ensure_dirs, load_settings
@@ -778,19 +779,47 @@ def acquire_post_base_image(
     pol_key = str(ai_cfg.get("pollinations_api_key") or "").strip()
     pexels_key = str(radar_cfg.get("pexels_api_key") or "").strip()
 
+    _BAD_WIKI_TOKENS = (
+        "flag_of", "bandeira", "coat_of_arms", "brasao", "emblem", "seal_of",
+        "locator", "location_", "_map", "map_of", "mapa_", "satellite", "landsat",
+        "modis", "nasa_world", "montage", "collage", "king_", "president_",
+        "portrait", "logo", ".svg", "tsunami", "disaster", "sendai", "flood",
+    )
+
     def _try_wiki_photo() -> bool:
         if not wiki_photo_url:
             return False
+        low_url = wiki_photo_url.lower()
+        if any(tok in low_url for tok in _BAD_WIKI_TOKENS):
+            return False
         try:
             r = httpx.get(wiki_photo_url, headers=headers, timeout=18.0, follow_redirects=True)
-            if r.status_code == 200 and len(r.content) > 8000:
+            if r.status_code == 200 and len(r.content) > 18000:
                 im = Image.open(io.BytesIO(r.content)).convert("RGB")
+                if min(im.size) < 420:
+                    return False
+                # Rejeita bandeiras/gráficos vetoriais planos com pouquíssimas cores
+                small_arr = np.asarray(im.resize((48, 48)))
+                if len(np.unique(small_arr.reshape(-1, 3) // 16, axis=0)) < 18:
+                    return False
                 out_raw_png.parent.mkdir(parents=True, exist_ok=True)
                 im.save(out_raw_png, format="PNG")
                 return True
         except Exception:
             pass
         return False
+
+    if eng == "gemini_web_pro":
+        # Modo Nano Banana / Gemini PRO (Browser + Captura Automática): não baixa foto genérica nem publica antes da aprovação!
+        w, h = ASPECT_SIZES.get(aspect_ratio, ASPECT_SIZES["4:5"])
+        bg = Image.new("RGB", (w, h), (22, 24, 34))
+        d = ImageDraw.Draw(bg)
+        for y in range(0, h, 4):
+            t = y / h
+            d.rectangle([0, y, w, y + 4], fill=(int(38 * (1 - t) + 12 * t), int(30 * (1 - t) + 18 * t), int(58 * (1 - t) + 28 * t)))
+        out_raw_png.parent.mkdir(parents=True, exist_ok=True)
+        bg.save(out_raw_png, format="PNG")
+        return out_raw_png, "awaiting_nano_banana", True
 
     if eng == "gemini_image":
         ok, err = try_nano_banana(rich_prompt, gemini_key, out_raw_png, aspect_ratio=aspect_ratio, pro_tier=False, openrouter_key=openrouter_key)

@@ -220,7 +220,20 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
   const [saving, setSaving] = useState(false)
   const [expandedHistoryId, setExpandedHistoryId] = useState(null)
   const [form, setForm] = useState(() => buildDefaultForm(defaultProfileId))
+  const [pendingNanoPosts, setPendingNanoPosts] = useState([])
+  const [nanoWatcher, setNanoWatcher] = useState(null) // { postId, placeName, sinceTs, ignoreFiles, autoPublish }
+  const [autoPublishNano, setAutoPublishNano] = useState(true)
   const logEndRef = useRef(null)
+
+  const refreshPendingNano = async () => {
+    try {
+      const res = await api.listImagePosts()
+      const list = (res.posts || []).filter((p) => p.awaiting_nano_banana && !p.published && !p.scheduled_meta)
+      setPendingNanoPosts(list)
+    } catch {
+      // silencioso
+    }
+  }
 
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true)
@@ -237,6 +250,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
       setRunner(autoRes.runner || { running: false, running_rule_id: null, live_logs: [] })
       if (!niches.length && nicheRes?.niches) setNiches(nicheRes.niches)
       if (!musicOptions.length && musicRes?.options) setMusicOptions(musicRes.options)
+      await refreshPendingNano()
     } catch (err) {
       if (!silent) notify(err.message, 'error')
     } finally {
@@ -258,9 +272,111 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
           setRunner(res.runner || { running: false, running_rule_id: null, live_logs: [] })
         })
         .catch(() => {})
+      refreshPendingNano()
     }, ms)
     return () => clearInterval(timer)
   }, [runner.running])
+
+  // Vigia pasta Downloads quando o usuário abre o Gemini PRO para um post da Fila Nano Banana
+  useEffect(() => {
+    if (!nanoWatcher?.postId) return
+    let stopped = false
+    const tick = async () => {
+      try {
+        const res = await api.captureImagePostNewDownload(nanoWatcher.postId, {
+          since_ts: nanoWatcher.sinceTs,
+          ignore_files: nanoWatcher.ignoreFiles,
+          source_label: 'gemini_pro_web',
+        })
+        if (!stopped && res?.captured && res?.post) {
+          setNanoWatcher(null)
+          const post = res.post
+          if (nanoWatcher.autoPublish) {
+            try {
+              const pubRes = await api.publishImagePost(post.id, {
+                profile_id: post.planned_profile_id || defaultProfileId,
+                publish_now: Boolean(post.planned_publish_now),
+                scheduled_for: post.planned_publish_now ? null : post.planned_scheduled_for || null,
+                export_only: false,
+              })
+              notify(`🍌 ${post.place_name}: imagem capturada do Gemini e ${pubRes.message || 'enviada para a Meta!'}`)
+            } catch (pubErr) {
+              notify(`🍌 ${post.place_name}: card montado com sucesso! (Envio Meta: ${pubErr.message})`, 'error')
+            }
+          } else {
+            notify(`🍌 ${post.place_name}: imagem Nano Banana capturada e card 4:5 pronto em Posts de Imagem!`)
+          }
+          await refreshPendingNano()
+        }
+      } catch {
+        // continua aguardando download
+      }
+    }
+    const id = setInterval(tick, 1800)
+    return () => {
+      stopped = true
+      clearInterval(id)
+    }
+  }, [nanoWatcher])
+
+  const launchNanoBananaForPost = async (post) => {
+    const rawPrompt = post.image_prompt_pt || post.image_prompt_en || `Fotografia editorial ultra-realista de ${post.place_name}`
+    const fullPrompt = `Gere uma imagem vertical ${post.aspect_ratio || '4:5'} ultra-realista, SEM nenhum texto nem marca d'água na imagem: ${rawPrompt}`
+    try {
+      await navigator.clipboard.writeText(fullPrompt)
+    } catch {
+      // ignora erro de clipboard
+    }
+    let snap = { server_ts: Date.now() / 1000, files: [] }
+    try {
+      snap = await api.snapshotDownloads()
+    } catch {
+      // fallback
+    }
+    setNanoWatcher({
+      postId: post.id,
+      placeName: post.place_name,
+      sinceTs: snap.server_ts,
+      ignoreFiles: snap.files || [],
+      autoPublish: autoPublishNano,
+    })
+    window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer')
+    notify(
+      `🍌 Prompt de "${post.place_name}" copiado e Gemini aberto! Cole (Ctrl+V), gere e clique em Baixar — vou montar o card e ${
+        autoPublishNano ? 'agendar na Meta' : 'salvar pronto'
+      } automaticamente!`
+    )
+  }
+
+  const handleUploadNanoPost = async (post, file) => {
+    try {
+      await api.uploadImagePostBase(post.id, file)
+      if (autoPublishNano) {
+        const pubRes = await api.publishImagePost(post.id, {
+          profile_id: post.planned_profile_id || defaultProfileId,
+          publish_now: Boolean(post.planned_publish_now),
+          scheduled_for: post.planned_publish_now ? null : post.planned_scheduled_for || null,
+          export_only: false,
+        })
+        notify(`✓ ${post.place_name}: ${pubRes.message || 'card montado e agendado na Meta!'}`)
+      } else {
+        notify(`✓ ${post.place_name}: card montado e salvo em Posts de Imagem!`)
+      }
+      await refreshPendingNano()
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  const handleDiscardNanoPost = async (post) => {
+    try {
+      await api.deleteImagePost(post.id)
+      await refreshPendingNano()
+      notify(`Rascunho "${post.place_name}" descartado.`)
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
 
   useEffect(() => {
     if (runner.running && logEndRef.current) {
@@ -600,6 +716,104 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
           })}
         </div>
       </div>
+
+      {/* Fila Nano Banana / Gemini PRO (Posts de Imagem aguardando foto no Browser) */}
+      {pendingNanoPosts.length > 0 && (
+        <div className="rounded-2xl bg-gradient-to-r from-amber-950/35 via-zinc-900/95 to-emerald-950/25 border border-amber-500/45 p-5 space-y-3.5 shadow-lg shadow-amber-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-amber-200 flex items-center gap-2">
+                🍌 Fila Nano Banana / Gemini PRO ({pendingNanoPosts.length} aguardando imagem)
+              </h2>
+              <p className="text-[11px] text-zinc-300 mt-0.5">
+                Textos verificados com fontes já estão prontos — clique em <strong>Gerar no Gemini PRO</strong>, cole (Ctrl+V) e clique em Baixar lá que eu monto o card e agendo na Meta automaticamente!
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-emerald-200 bg-emerald-950/40 border border-emerald-500/35 px-3 py-1.5 rounded-xl cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoPublishNano}
+                onChange={(e) => setAutoPublishNano(e.target.checked)}
+                className="accent-emerald-500"
+              />
+              Agendar/Publicar na Meta assim que baixar
+            </label>
+          </div>
+
+          {nanoWatcher && (
+            <div className="rounded-xl bg-emerald-950/70 border border-emerald-500/60 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100 animate-pulse">
+              <span className="flex items-center gap-2 font-semibold">
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-300" />
+                Vigiando sua pasta Downloads para &quot;{nanoWatcher.placeName}&quot; — assim que você baixar do Gemini, encaixo e agendo sozinho!
+              </span>
+              <button
+                type="button"
+                onClick={() => setNanoWatcher(null)}
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-200 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {pendingNanoPosts.map((post) => (
+              <div
+                key={post.id}
+                className="rounded-xl bg-zinc-950/85 border border-amber-500/30 p-3.5 flex flex-col justify-between gap-2.5"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded bg-red-600/85 text-white text-[10px] font-bold uppercase truncate">
+                      {post.location_badge || post.place_name}
+                    </span>
+                    <span className="text-[10px] text-amber-300 font-semibold shrink-0">
+                      {post.planned_publish_now
+                        ? 'Publicar agora'
+                        : post.planned_scheduled_for
+                        ? `Agendar ${formatDateTimePt(post.planned_scheduled_for)}`
+                        : 'Pronto p/ agendar'}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-zinc-100 leading-snug line-clamp-2">
+                    {post.headline || post.place_name}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => launchNanoBananaForPost(post)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-100 text-[11px] font-bold cursor-pointer"
+                  >
+                    🍌 Gerar no Gemini PRO
+                  </button>
+                  <label className="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-[11px] font-medium cursor-pointer">
+                    Foto
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0]
+                        e.target.value = ''
+                        if (f) handleUploadNanoPost(post, f)
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleDiscardNanoPost(post)}
+                    className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-950/60 border border-zinc-800 text-zinc-400 hover:text-red-300 cursor-pointer"
+                    title="Descartar rascunho"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Monitor ao Vivo */}
       {runner.running && (
@@ -943,6 +1157,8 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                         config:
                           mId === 'long_clips'
                             ? { ...prev.config, subtitle_enabled: true, niche: prev.config.niche || 'podcasts' }
+                            : mId === 'image_posts'
+                            ? { ...prev.config, image_engine: 'gemini_web_pro' }
                             : prev.config,
                       }))
                     }}
@@ -1431,14 +1647,15 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">Motor de Imagem</label>
                   <select
-                    value={form.config.image_engine || 'auto'}
+                    value={form.config.image_engine || 'gemini_web_pro'}
                     onChange={(e) => setCfg('image_engine', e.target.value)}
                     className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                   >
-                    <option value="auto">Automático (Melhor disponível)</option>
-                    <option value="gemini_imagen">Google NanoBanana / Gemini</option>
-                    <option value="cloudflare_flux">Cloudflare FLUX</option>
-                    <option value="pollinations">Pollinations Grátis</option>
+                    <option value="gemini_web_pro">🍌 Nano Banana / Gemini PRO (Browser + Captura Automática · Recomendado)</option>
+                    <option value="cf_flux">⚡ Cloudflare FLUX (100% Automático · Grátis c/ chave)</option>
+                    <option value="hf_flux">⚡ HuggingFace FLUX (100% Automático · Grátis c/ token)</option>
+                    <option value="gemini_image">🍌 Google Nano Banana via API / OpenRouter</option>
+                    <option value="auto">🤖 Auto Filtrado (sem bandeiras/mapas — se faltar, vai p/ Fila Nano Banana)</option>
                   </select>
                 </div>
               </div>
