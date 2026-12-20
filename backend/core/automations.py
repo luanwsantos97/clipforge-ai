@@ -836,7 +836,7 @@ def _execute_ai_series(rule: dict[str, Any], settings: dict[str, Any], log_fn) -
         cta_mode="follow_next",
         ai_cfg=ai_cfg,
     )
-    log_fn(f"Roteiro pronto: '{series.get('title')}' ({len(series.get('chapters') or [])} capítulos).")
+    log_fn(f"Roteiro pronto: '{series.get('series_title') or series.get('title')}' ({len(series.get('chapters') or [])} capítulos).")
 
     created_ids: list[str] = []
     for ch in series.get("chapters") or []:
@@ -857,18 +857,20 @@ def _execute_ai_series(rule: dict[str, Any], settings: dict[str, Any], log_fn) -
         raise RuntimeError("Nenhum capítulo da série foi renderizado.")
 
     dispatch = _dispatch_clips_to_schedule(rule, created_ids, settings, log_fn)
+    series_name = series.get("series_title") or series.get("title") or "Série IA"
     return {
         "series_id": series.get("id"),
-        "series_title": series.get("title"),
+        "series_title": series_name,
         "created_clips": created_ids,
         "published_now": dispatch["published_now"],
         "scheduled": dispatch["scheduled"],
-        "summary": f"Série '{series.get('title')}' ({len(created_ids)} capítulos em sequência) · {dispatch['published_now']} publicado agora · {dispatch['scheduled']} agendados.",
+        "summary": f"Série '{series_name}' ({len(created_ids)} capítulos em sequência) · {dispatch['published_now']} publicado agora · {dispatch['scheduled']} agendados.",
     }
 
 
 def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn) -> dict[str, Any]:
     """Modo 3: Sorteia lugares reais -> Gera Posts de Imagem 4:5 com fontes -> Publica/Agenda no Facebook."""
+    from backend.core.config import IMAGE_POSTS_DIR
     from backend.core.image_posts import create_place_image_post, list_image_posts, save_image_post
     from backend.core.publisher import _find_profile, publish_facebook_page_photo
     from backend.core.world_places import pick_random_world_place
@@ -884,9 +886,12 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
     interval_h = max(0.5, float(rule.get("post_interval_hours") or 4.0))
 
     viral_cfg = settings.get("viral") or {}
+    ai_cfg = settings.get("ai") or {}
     profile_id = rule.get("profile_id") or viral_cfg.get("active_profile_id")
     profile = _find_profile(profile_id)
     handle = str((profile or {}).get("handle") or "@suapagina")
+    fb_id = str((profile or {}).get("fb_page_id") or "").strip()
+    fb_tok = str((profile or {}).get("fb_access_token") or (profile or {}).get("meta_access_token") or "").strip()
 
     existing_places = [str(p.get("place_name") or "") for p in list_image_posts()]
     created_posts: list[dict[str, Any]] = []
@@ -895,55 +900,73 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
 
     for idx in range(count):
         place = pick_random_world_place(
-            scope="BR" if scope == "BR" else "WORLD",
+            continent_id="BR" if scope == "BR" else "ALL",
             exclude_places=existing_places,
+            ai_cfg=ai_cfg,
         )
-        p_name = str(place.get("place_name") or "Brasil")
+        p_name = str(place.get("place") or place.get("place_name") or "Brasil").strip()
+        p_region = str(place.get("region") or place.get("region_hint") or "").strip()
+        p_topic = str(place.get("topic") or place.get("topic_hint") or "").strip()
+        cc = str(place.get("country_code") or ("BR" if scope == "BR" else "")).upper()
+        eff_scope = "BR" if (scope == "BR" or cc == "BR") else "WORLD"
+        eff_lang = "pt" if eff_scope == "BR" else lang
         existing_places.append(p_name)
-        log_fn(f"[{idx + 1}/{count}] Criando Post de Imagem verificado: {p_name}...")
+
+        log_fn(f"[{idx + 1}/{count}] Criando Post de Imagem verificado: {p_name} ({p_region or eff_scope})...")
         post = create_place_image_post(
             place_name=p_name,
-            region_hint=str(place.get("region_hint") or ""),
-            topic_hint=str(place.get("topic_hint") or ""),
-            country_scope="BR" if scope == "BR" else "WORLD",
-            language=lang,
+            region_hint=p_region,
+            topic_hint=p_topic,
+            country_scope=eff_scope,
+            language=eff_lang,
             page_handle=handle,
             aspect_ratio=aspect,
             badge_color_hex=badge_color,
             image_engine=image_engine,
-            settings=settings,
+            ai_cfg=ai_cfg,
         )
         created_posts.append(post)
 
         # Publica ou agenda nativamente no Facebook Page se configurado
-        if profile and "facebook" in (rule.get("platforms") or ["facebook"]):
+        if fb_id and fb_tok and "facebook" in (rule.get("platforms") or ["facebook"]):
             is_now = publish_first_now and idx == 0
             sched_dt = None
+            sched_ts: int | None = None
             if not is_now:
                 offset_h = interval_h * (idx if publish_first_now else idx + 1)
                 sched_dt = (_local_now() + timedelta(hours=offset_h)).replace(second=0, microsecond=0)
+                sched_ts = int(sched_dt.astimezone(timezone.utc).timestamp())
             try:
-                from backend.core.config import IMAGE_POSTS_DIR
-
                 card_jpg = IMAGE_POSTS_DIR / f"{post['id']}_card.jpg"
-                res = publish_facebook_page_photo(
+                remote_id = publish_facebook_page_photo(
                     image_path=card_jpg,
                     caption=str(post.get("caption") or ""),
-                    profile=profile,
-                    scheduled_for_utc=sched_dt.astimezone(timezone.utc) if sched_dt else None,
+                    fb_page_id=fb_id,
+                    access_token=fb_tok,
+                    scheduled_publish_time=sched_ts,
                 )
-                post["status"] = "published" if is_now else "scheduled_meta"
-                post["remote_id"] = res.get("id") or res.get("post_id")
-                post["scheduled_for"] = sched_dt.isoformat() if sched_dt else None
-                save_image_post(post)
+                post["meta_remote_id"] = remote_id
+                post["meta_profile_id"] = (profile or {}).get("id")
+                plats = set(post.get("published_platforms") or [])
+                plats.add("facebook")
+                post["published_platforms"] = sorted(plats)
                 if is_now:
+                    post["published"] = True
+                    post["scheduled_meta"] = False
+                    post["published_at"] = datetime.now(timezone.utc).isoformat()
                     pub_now += 1
-                    log_fn(f"✓ Post '{p_name}' publicado agora no Facebook!")
+                    log_fn(f"✓ Post '{p_name}' publicado agora no Facebook (ID: {remote_id})!")
                 else:
+                    post["published"] = False
+                    post["scheduled_meta"] = True
+                    post["scheduled_for"] = sched_dt.isoformat() if sched_dt else None
                     sched += 1
-                    log_fn(f"✓ Post '{p_name}' agendado na Meta para {sched_dt.strftime('%d/%m %H:%M')}!")
+                    log_fn(f"✓ Post '{p_name}' agendado na Meta para {sched_dt.strftime('%d/%m %H:%M')} (ID: {remote_id})!")
+                save_image_post(post)
             except Exception as exc:
                 log_fn(f"Post '{p_name}' salvo localmente (envio Meta falhou: {str(exc)[:110]}).")
+        else:
+            log_fn(f"✓ Post '{p_name}' salvo em Posts de Imagem (sem token Facebook ativo na página).")
 
     return {
         "created_posts": [p["id"] for p in created_posts],

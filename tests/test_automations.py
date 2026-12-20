@@ -250,7 +250,7 @@ def test_execute_ai_series_sequential_chapters(tmp_path: Path, monkeypatch):
 
 
 def test_execute_image_posts_and_library_drip(tmp_path: Path, monkeypatch):
-    # 1) Image posts
+    # 1) Image posts — mocks com assinaturas EXATAS (sem **kw!) para detectar qualquer parâmetro errado
     img_dir = tmp_path / "image_posts"
     img_dir.mkdir()
     from backend.core import config as cfg_mod, image_posts, publisher, world_places
@@ -258,18 +258,48 @@ def test_execute_image_posts_and_library_drip(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(cfg_mod, "IMAGE_POSTS_DIR", img_dir)
     monkeypatch.setattr(image_posts, "list_image_posts", lambda: [])
     monkeypatch.setattr(image_posts, "save_image_post", lambda p: p)
-    monkeypatch.setattr(publisher, "_find_profile", lambda pid: {"id": "p1", "handle": "@guia", "fb_page_id": "123"})
+    monkeypatch.setattr(
+        publisher,
+        "_find_profile",
+        lambda pid: {"id": "p1", "handle": "@guia", "fb_page_id": "123", "fb_access_token": "tok_xyz"},
+    )
 
-    places = iter([{"place_name": "Gramado - RS"}, {"place_name": "Ouro Preto - MG"}])
-    monkeypatch.setattr(world_places, "pick_random_world_place", lambda **kw: next(places))
+    places = iter([
+        {"place": "Gramado", "region": "Rio Grande do Sul • RS", "topic": "chocolate artesanal", "country_code": "BR", "country_name": "Brasil"},
+        {"place": "Ouro Preto", "region": "Minas Gerais • MG", "topic": "ciclo do ouro", "country_code": "BR", "country_name": "Brasil"},
+    ])
 
-    def fake_create_post(**kw):
-        pid = f"img_{kw['place_name'][:4].strip()}"
+    def fake_pick_world(continent_id="ALL", country_code="", brazil_uf="", exclude_places=None, ai_cfg=None, llm_fn=None):
+        assert continent_id in ("BR", "ALL")
+        return next(places)
+
+    monkeypatch.setattr(world_places, "pick_random_world_place", fake_pick_world)
+
+    def fake_create_post(
+        place_name,
+        region_hint="",
+        topic_hint="",
+        country_scope="BR",
+        language="pt",
+        page_handle="@suapagina",
+        aspect_ratio="4:5",
+        badge_color_hex="#DC2626",
+        image_engine="auto",
+        ai_cfg=None,
+        llm_fn=None,
+        facts_fn=None,
+    ):
+        pid = f"img_{place_name[:4].strip()}"
         (img_dir / f"{pid}_card.jpg").write_bytes(b"jpgdata")
-        return {"id": pid, "place_name": kw["place_name"], "caption": f"Curiosidade sobre {kw['place_name']}"}
+        return {"id": pid, "place_name": place_name, "caption": f"Curiosidade sobre {place_name}"}
 
     monkeypatch.setattr(image_posts, "create_place_image_post", fake_create_post)
-    monkeypatch.setattr(publisher, "publish_facebook_page_photo", lambda **kw: {"id": "fb_999"})
+
+    def fake_fb_photo(image_path, caption, fb_page_id, access_token, scheduled_publish_time=None):
+        assert fb_page_id == "123" and access_token == "tok_xyz"
+        return "fb_999"
+
+    monkeypatch.setattr(publisher, "publish_facebook_page_photo", fake_fb_photo)
 
     res_img = automations._execute_image_posts(
         {
@@ -281,7 +311,7 @@ def test_execute_image_posts_and_library_drip(tmp_path: Path, monkeypatch):
             "post_interval_hours": 4.0,
             "config": {"country_scope": "BR"},
         },
-        {"viral": {}},
+        {"viral": {}, "ai": {}},
         lambda m: None,
     )
     assert len(res_img["created_posts"]) == 2
