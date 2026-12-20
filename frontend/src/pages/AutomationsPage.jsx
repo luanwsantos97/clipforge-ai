@@ -18,6 +18,9 @@ import {
   Clapperboard,
   Image as ImageIcon,
   Film,
+  Scissors,
+  Download,
+  Music,
   RefreshCw,
   Terminal,
   Zap,
@@ -38,16 +41,23 @@ const WEEKDAYS = [
 ]
 
 const MODE_META = {
+  long_clips: {
+    label: 'Cortes de Vídeos Longos (IA)',
+    short: 'Cortes Longos',
+    icon: Scissors,
+    badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35',
+    ring: 'border-indigo-500/70 bg-indigo-950/35',
+  },
   radar_reels: {
-    label: 'Radar → Vídeos do Nicho',
-    short: 'Radar 9:16',
+    label: 'Busca Automática de Vídeos (Radar)',
+    short: 'Busca Vídeos',
     icon: Radar,
     badge: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
     ring: 'border-sky-500/70 bg-sky-950/30',
   },
   ai_series: {
-    label: 'Sequência de Novelas / Séries IA',
-    short: 'Série IA',
+    label: 'Novelas & Séries IA (Capítulos)',
+    short: 'Novelas IA',
     icon: Clapperboard,
     badge: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/35',
     ring: 'border-fuchsia-500/70 bg-fuchsia-950/30',
@@ -58,6 +68,13 @@ const MODE_META = {
     icon: ImageIcon,
     badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
     ring: 'border-emerald-500/70 bg-emerald-950/30',
+  },
+  url_batch: {
+    label: 'Fila de Links (Downloader)',
+    short: 'Fila de Links',
+    icon: Download,
+    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+    ring: 'border-amber-500/70 bg-amber-950/30',
   },
   library_drip: {
     label: 'Fila da Biblioteca',
@@ -112,7 +129,7 @@ function buildDefaultForm(profileId = '') {
     caption_mode: 'viral_foreign',
     schedule_mode: 'meta_native',
     config: {
-      // radar_reels
+      // long_clips + radar_reels
       niche: 'viagens',
       source: 'auto_resilient',
       orientation: '9:16',
@@ -124,6 +141,20 @@ function buildDefaultForm(profileId = '') {
       card_theme: 'light',
       auto_viral_header: true,
       auto_crop_static: true,
+      subtitle_enabled: false,
+      // long_clips specific
+      preset: 'podcast',
+      focus: '',
+      clip_min_duration: 20,
+      clip_max_duration: 65,
+      layout: 'full',
+      custom_urls: '',
+      // url_batch
+      urls_text: '',
+      // optional music for any video mode
+      music_track: '',
+      music_replace_original: false,
+      music_audio_name: '',
       // ai_series
       genre: 'nostalgia_retro',
       premise: '',
@@ -180,8 +211,10 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
 
   const [rules, setRules] = useState([])
   const [presets, setPresets] = useState([])
+  const [presetFilter, setPresetFilter] = useState('all')
   const [runner, setRunner] = useState({ running: false, running_rule_id: null, live_logs: [] })
   const [niches, setNiches] = useState([])
+  const [musicOptions, setMusicOptions] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [expandedHistoryId, setExpandedHistoryId] = useState(null)
@@ -191,16 +224,18 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
   const loadAll = async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const [autoRes, nicheRes] = await Promise.all([
+      const [autoRes, nicheRes, musicRes] = await Promise.all([
         api.listAutomations(),
         niches.length ? Promise.resolve({ niches }) : api.getRadarNiches().catch(() => ({ niches: [] })),
+        musicOptions.length
+          ? Promise.resolve({ options: musicOptions })
+          : api.listPublishMusicOptions().catch(() => ({ options: [] })),
       ])
       setRules(autoRes.rules || [])
       setPresets(autoRes.presets || [])
       setRunner(autoRes.runner || { running: false, running_rule_id: null, live_logs: [] })
-      if (!niches.length && nicheRes?.niches) {
-        setNiches(nicheRes.niches)
-      }
+      if (!niches.length && nicheRes?.niches) setNiches(nicheRes.niches)
+      if (!musicOptions.length && musicRes?.options) setMusicOptions(musicRes.options)
     } catch (err) {
       if (!silent) notify(err.message, 'error')
     } finally {
@@ -212,7 +247,6 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
     loadAll(false)
   }, [])
 
-  // Polling rápido enquanto uma automação estiver rodando ao vivo
   useEffect(() => {
     const ms = runner.running ? 2000 : 12000
     const timer = setInterval(() => {
@@ -238,6 +272,11 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
     for (const p of profiles) m[p.id] = p
     return m
   }, [profiles])
+
+  const filteredPresets = useMemo(() => {
+    if (presetFilter === 'all') return presets
+    return presets.filter((p) => p.mode === presetFilter)
+  }, [presets, presetFilter])
 
   const setCfg = (key, val) => {
     setForm((prev) => ({
@@ -288,7 +327,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
       caption_mode: preset.caption_mode || 'viral_foreign',
       config: { ...base.config, ...(preset.config || {}) },
     })
-    notify(`Modelo "${preset.name}" carregado no editor! Ajuste se quiser e clique em Salvar.`)
+    notify(`Modelo "${preset.name}" carregado no editor! Ajuste o que quiser e clique em Salvar.`)
   }
 
   const quickCreatePreset = async (preset) => {
@@ -422,39 +461,48 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
   }
 
   const runningRule = rules.find((r) => r.id === runner.running_rule_id)
+  const fallbackNiches = [
+    { id: 'podcasts', label: 'Podcasts & Entrevistas' },
+    { id: 'viagens', label: 'Viagens & Paisagens Paradisíacas' },
+    { id: 'religiao', label: 'Religião Cristã · Fé & Bíblia' },
+    { id: 'receitas', label: 'Receitas & Culinária' },
+    { id: 'curiosidades', label: 'Curiosidades & Fatos' },
+    { id: 'humor', label: 'Humor & Memes' },
+  ]
+  const nicheList = niches.length ? niches : fallbackNiches
 
   return (
     <div className="space-y-6">
       <PageGuideBanner
-        storageKey="automations_v1"
+        storageKey="automations_v2"
         accent="emerald"
-        title="Piloto Automático — Produza, Filtre e Agende com Pontualidade"
-        subtitle="4 motores completos sem duplicados"
+        title="Piloto Automático Total — Cortes, Vídeos, Novelas IA, Imagens, Links & Biblioteca"
+        subtitle="Todas as 6 fábricas do app no automático com pontualidade e zero repetição"
         steps={[
           {
-            title: 'Escolha um Modelo Pronto ou Crie',
-            desc: 'Use um preset em 1 clique (Viagens 1+8, Fé & Bíblia, Série Retrô, Mini-Novela, Curiosidades) ou personalize nicho, capítulos e legendas.',
+            title: 'Escolha qualquer Fábrica do App',
+            desc: 'Automatize Cortes de Vídeos Longos, Busca de Vídeos do Radar, Sequências de Novelas IA, Posts de Imagem, Fila de Links ou Biblioteca.',
           },
           {
             title: 'Filtro Preciso + Zero Repetição',
-            desc: 'O sistema evita vídeos/lugares já postados, faz failover automático se uma fonte exigir login e gera legendas #TV番組 únicas.',
+            desc: 'Nunca repete vídeos/links/lugares já usados, faz failover automático se uma fonte pedir login e gera legendas #TV番組 únicas.',
           },
           {
-            title: 'Rode Agora ou Agende Horário Fixo',
-            desc: 'Dispare sob demanda com 1 clique ou ative horário pontual (diário, dias da semana ou intervalo). Acompanhe tudo no log detalhado.',
+            title: 'Disparo Pontual + Log Detalhado',
+            desc: 'Publique o 1º post na hora e agende os demais a cada X horas — rodando sob demanda ou todo dia no horário exato.',
           },
         ]}
-        tip="Para agendamentos no Facebook, o ClipForge agenda direto na Nuvem Meta (PC pode desligar). Para Instagram ou disparos diários automáticos, mantenha o ícone roxo CF ativo na bandeja do Windows."
+        tip="No Facebook o agendamento sobe direto para a Nuvem Meta (PC pode desligar). Para Instagram e disparos diários pontuais, mantenha o ícone roxo CF aberto na bandeja do Windows."
       />
 
-      {/* Modelos Prontos em 1 Clique */}
+      {/* Modelos Prontos em 1 Clique com filtro por fábrica */}
       <div className="rounded-2xl glass-panel border border-zinc-800/90 p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-bold text-zinc-100">Modelos Prontos (1 Clique)</h2>
             <span className="text-[11px] text-zinc-400">
-              — Receitas testadas e pontuais para começar em segundos
+              — Todas as fábricas pré-configuradas
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -475,8 +523,34 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
           </div>
         </div>
 
+        {/* Filtro rápido de categoria dos presets */}
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: 'all', label: `Todos (${presets.length})` },
+            { id: 'long_clips', label: 'Cortes Longos' },
+            { id: 'radar_reels', label: 'Busca Vídeos' },
+            { id: 'ai_series', label: 'Novelas IA' },
+            { id: 'image_posts', label: 'Imagens 4:5' },
+            { id: 'url_batch', label: 'Fila de Links' },
+            { id: 'library_drip', label: 'Biblioteca' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setPresetFilter(tab.id)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-all ${
+                presetFilter === tab.id
+                  ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-200'
+                  : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {presets.map((p) => {
+          {filteredPresets.map((p) => {
             const meta = MODE_META[p.mode] || MODE_META.radar_reels
             const Icon = meta.icon
             return (
@@ -526,15 +600,13 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
         </div>
       </div>
 
-      {/* Monitor ao Vivo quando alguma automação estiver em execução */}
+      {/* Monitor ao Vivo */}
       {runner.running && (
         <div className="rounded-2xl bg-gradient-to-r from-emerald-950/45 via-zinc-900/95 to-violet-950/35 border border-emerald-500/45 p-4 space-y-2.5 shadow-lg shadow-emerald-950/30">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-200">
               <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-              <span>
-                Executando ao vivo: {runningRule?.name || runner.running_rule_id}
-              </span>
+              <span>Executando ao vivo: {runningRule?.name || runner.running_rule_id}</span>
             </div>
             <span className="text-[10px] font-mono text-emerald-300/80 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/30">
               AUTO-ATUALIZAÇÃO 2s
@@ -564,9 +636,9 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
         </div>
       )}
 
-      {/* Grid Principal: Minhas Automações (Esquerda) + Editor 4 Passos (Direita) */}
+      {/* Grid Principal: Lista + Editor */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Coluna Esquerda: Lista de Automações */}
+        {/* Coluna Esquerda: Minhas Automações */}
         <div className="lg:col-span-7 space-y-3.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -595,7 +667,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                 Nenhuma automação configurada ainda
               </div>
               <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                Clique em <strong>Criar Agora</strong> em um dos Modelos Prontos acima ou monte sua
+                Clique em <strong>Criar Agora</strong> em qualquer Modelo Pronto acima ou monte sua
                 regra personalizada no painel ao lado.
               </p>
             </div>
@@ -620,7 +692,6 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                         : 'border-zinc-800/80 opacity-90'
                     }`}
                   >
-                    {/* Header da Regra */}
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -680,7 +751,6 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                         </div>
                       </div>
 
-                      {/* Ações Rápidas */}
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -727,7 +797,6 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                       </div>
                     </div>
 
-                    {/* Barra de Detalhes & Pontualidade */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] bg-zinc-950/65 border border-zinc-800/80 rounded-xl p-2.5">
                       <div className="flex items-center gap-1.5 text-zinc-300">
                         <Calendar className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -744,13 +813,10 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                       </div>
                       <div className="flex items-center gap-1.5 text-zinc-400">
                         <Terminal className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                        <span className="truncate">
-                          Última: {formatDateTimePt(rule.last_run_at)}
-                        </span>
+                        <span className="truncate">Última: {formatDateTimePt(rule.last_run_at)}</span>
                       </div>
                     </div>
 
-                    {/* Resumo da última execução + Botão Histórico */}
                     {(rule.last_summary || history.length > 0) && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                         <div
@@ -763,9 +829,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                         {history.length > 0 && (
                           <button
                             type="button"
-                            onClick={() =>
-                              setExpandedHistoryId(historyOpen ? null : rule.id)
-                            }
+                            onClick={() => setExpandedHistoryId(historyOpen ? null : rule.id)}
                             className="inline-flex items-center gap-1 text-[11px] text-violet-300 hover:text-violet-200 font-semibold cursor-pointer shrink-0"
                           >
                             Histórico ({history.length})
@@ -779,7 +843,6 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                       </div>
                     )}
 
-                    {/* Histórico Expandido com Logs Passo a Passo */}
                     {historyOpen && history.length > 0 && (
                       <div className="space-y-2.5 pt-2 border-t border-zinc-800/80">
                         {history.slice(0, 5).map((run) => (
@@ -827,7 +890,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
           )}
         </div>
 
-        {/* Coluna Direita: Editor Estruturado em 4 Blocos */}
+        {/* Coluna Direita: Editor 4 Blocos para TODOS os 6 Modos */}
         <form
           onSubmit={handleSave}
           className="lg:col-span-5 rounded-2xl glass-panel border border-zinc-800/90 p-5 space-y-5 sticky top-20"
@@ -838,7 +901,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                 {form.id ? 'Editar Automação' : 'Nova Automação Pontual'}
               </h3>
               <p className="text-[11px] text-zinc-400">
-                Configure os 4 blocos abaixo com precisão para seu nicho.
+                Escolha qualquer fábrica do app e configure com precisão.
               </p>
             </div>
             {form.id && (
@@ -852,12 +915,12 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
             )}
           </div>
 
-          {/* BLOCO 1: Modo & Página */}
+          {/* BLOCO 1: Fábrica & Página */}
           <div className="space-y-3">
             <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              1. Modo & Página de Destino
+              1. Fábrica & Página de Destino
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {Object.entries(MODE_META).map(([mId, m]) => {
                 const MIcon = m.icon
                 const active = form.mode === mId
@@ -867,17 +930,29 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                     type="button"
                     onClick={() => {
                       const nextPlats =
-                        mId === 'image_posts' ? ['facebook'] : form.platforms?.length ? form.platforms : ['instagram']
-                      setForm((prev) => ({ ...prev, mode: mId, platforms: nextPlats }))
+                        mId === 'image_posts'
+                          ? ['facebook']
+                          : form.platforms?.length
+                          ? form.platforms
+                          : ['instagram']
+                      setForm((prev) => ({
+                        ...prev,
+                        mode: mId,
+                        platforms: nextPlats,
+                        config:
+                          mId === 'long_clips'
+                            ? { ...prev.config, subtitle_enabled: true, niche: prev.config.niche || 'podcasts' }
+                            : prev.config,
+                      }))
                     }}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-1.5 ${
                       active
                         ? m.ring
                         : 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-700 text-zinc-400'
                     }`}
                   >
-                    <MIcon className="w-4 h-4 shrink-0 text-zinc-200" />
-                    <span className="text-[11px] font-semibold text-zinc-100 leading-tight">
+                    <MIcon className="w-3.5 h-3.5 shrink-0 text-zinc-200" />
+                    <span className="text-[11px] font-semibold text-zinc-100 leading-tight truncate">
                       {m.short}
                     </span>
                   </button>
@@ -891,7 +966,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                 type="text"
                 value={form.name}
                 onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Ex.: Viagens 9:16 Diário · 1 Agora + 8 a cada 1h"
+                placeholder="Ex.: Cortes Podcast Diário · 5 cortes a cada 2h"
                 className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -945,6 +1020,124 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
               2. Conteúdo & Filtro Preciso do Nicho
             </div>
 
+            {form.mode === 'long_clips' && (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Nicho (Auto-busca 16:9)</label>
+                    <select
+                      value={form.config.niche || 'podcasts'}
+                      onChange={(e) => setCfg('niche', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                    >
+                      {nicheList.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Estilo de Curadoria IA</label>
+                    <select
+                      value={form.config.preset || 'podcast'}
+                      onChange={(e) => setCfg('preset', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                    >
+                      <option value="podcast">Podcast / Entrevista</option>
+                      <option value="general">Viral Geral / Histórias</option>
+                      <option value="educational">Aulas / Dicas / Fé</option>
+                      <option value="humor">Humor / Momentos Engraçados</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Idioma</label>
+                    <select
+                      value={form.config.language || 'pt'}
+                      onChange={(e) => setCfg('language', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                    >
+                      <option value="pt">Português BR</option>
+                      <option value="en">Inglês</option>
+                      <option value="es">Espanhol</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Corte Mín (s)</label>
+                    <input
+                      type="number"
+                      min={10}
+                      max={60}
+                      value={form.config.clip_min_duration || 20}
+                      onChange={(e) => setCfg('clip_min_duration', Number(e.target.value || 20))}
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Corte Máx (s)</label>
+                    <input
+                      type="number"
+                      min={20}
+                      max={120}
+                      value={form.config.clip_max_duration || 65}
+                      onChange={(e) => setCfg('clip_max_duration', Number(e.target.value || 65))}
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Foco dos cortes para a IA (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.config.focus || ''}
+                    onChange={(e) => setCfg('focus', e.target.value)}
+                    placeholder="Ex.: frases de impacto, viradas emocionantes, dicas práticas..."
+                    className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Links específicos de vídeos longos (opcional — vazio = busca automática por nicho!)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={form.config.custom_urls || ''}
+                    onChange={(e) => setCfg('custom_urls', e.target.value)}
+                    placeholder="Cole links de podcasts/lives (1 por linha) ou deixe vazio para auto-busca..."
+                    className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-300">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.subtitle_enabled)}
+                      onChange={(e) => setCfg('subtitle_enabled', e.target.checked)}
+                      className="accent-indigo-500"
+                    />
+                    Legendas sincronizadas (Whisper)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.apply_page_template)}
+                      onChange={(e) => setCfg('apply_page_template', e.target.checked)}
+                      className="accent-indigo-500"
+                    />
+                    Card da Página
+                  </label>
+                </div>
+              </div>
+            )}
+
             {form.mode === 'radar_reels' && (
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
@@ -955,16 +1148,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                       onChange={(e) => setCfg('niche', e.target.value)}
                       className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                     >
-                      {(niches.length
-                        ? niches
-                        : [
-                            { id: 'viagens', label: 'Viagens & Paisagens Paradisíacas' },
-                            { id: 'religiao', label: 'Religião Cristã · Fé & Bíblia' },
-                            { id: 'receitas', label: 'Receitas & Culinária' },
-                            { id: 'curiosidades', label: 'Curiosidades & Fatos' },
-                            { id: 'humor', label: 'Humor & Memes' },
-                          ]
-                      ).map((n) => (
+                      {nicheList.map((n) => (
                         <option key={n.id} value={n.id}>
                           {n.label}
                         </option>
@@ -994,7 +1178,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                     <select
                       value={form.config.orientation || '9:16'}
                       onChange={(e) => setCfg('orientation', e.target.value)}
-                      className="w-full px-2 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                     >
                       <option value="9:16">9:16 Vertical</option>
                       <option value="16:9">16:9 Horizontal</option>
@@ -1005,7 +1189,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                     <select
                       value={form.config.language || 'en'}
                       onChange={(e) => setCfg('language', e.target.value)}
-                      className="w-full px-2 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                     >
                       <option value="en">Inglês (Global)</option>
                       <option value="pt">Português BR</option>
@@ -1017,7 +1201,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                     <select
                       value={form.config.card_theme || 'light'}
                       onChange={(e) => setCfg('card_theme', e.target.value)}
-                      className="w-full px-2 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                      className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                     >
                       <option value="light">Branco (Engajamento)</option>
                       <option value="dark">Escuro Premium</option>
@@ -1062,6 +1246,15 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                     />
                     Cortar tarjas automaticamente
                   </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.subtitle_enabled)}
+                      onChange={(e) => setCfg('subtitle_enabled', e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    Gerar legendas automáticas (Whisper) nos vídeos com fala
+                  </label>
                 </div>
               </div>
             )}
@@ -1105,13 +1298,13 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
 
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">
-                    Premissa (opcional — deixe vazio para sortear tema inédito toda rodada!)
+                    Premissa (opcional — vazio = sorteio inédito a cada rodada!)
                   </label>
                   <textarea
                     rows={2}
                     value={form.config.premise || ''}
                     onChange={(e) => setCfg('premise', e.target.value)}
-                    placeholder="Vazio = sorteio automático de novela/tema retrô inédito a cada execução..."
+                    placeholder="Vazio = sorteio automático de novela/tema retrô inédito..."
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-fuchsia-500"
                   />
                 </div>
@@ -1223,6 +1416,64 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
               </div>
             )}
 
+            {form.mode === 'url_batch' && (
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Fila de Links (TikTok, YouTube, Instagram, Facebook — 1 por linha)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={form.config.urls_text || ''}
+                    onChange={(e) => setCfg('urls_text', e.target.value)}
+                    placeholder={'https://www.tiktok.com/...\nhttps://www.instagram.com/reel/...\nhttps://www.youtube.com/shorts/...'}
+                    className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 font-mono"
+                  />
+                  <div className="text-[10px] text-zinc-500 mt-1">
+                    Links já baixados/postados são pulados automaticamente na próxima rodada.
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-zinc-300">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.apply_page_template)}
+                      onChange={(e) => setCfg('apply_page_template', e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    Aplicar Card da Página
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.auto_viral_header)}
+                      onChange={(e) => setCfg('auto_viral_header', e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    Texto apelativo IA
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.auto_crop_static)}
+                      onChange={(e) => setCfg('auto_crop_static', e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    Cortar tarjas
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.subtitle_enabled)}
+                      onChange={(e) => setCfg('subtitle_enabled', e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    Legendas Whisper
+                  </label>
+                </div>
+              </div>
+            )}
+
             {form.mode === 'library_drip' && (
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">
@@ -1234,16 +1485,49 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                   className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                 >
                   <option value="all">Todos os vídeos inéditos</option>
+                  <option value="clips">Apenas Cortes de Vídeos Longos</option>
                   <option value="full_video">Apenas Vídeos Adaptados (Radar)</option>
                   <option value="ai_series">Apenas Novelas & Séries IA</option>
-                  <option value="clips">Apenas Cortes de Vídeos Longos</option>
                   <option value="downloaded">Apenas Vídeos Baixados</option>
                 </select>
               </div>
             )}
+
+            {/* Música opcional para todos os modos de vídeo */}
+            {form.mode !== 'image_posts' && musicOptions.length > 0 && (
+              <div className="pt-2 border-t border-zinc-800/60 space-y-2">
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 font-medium">
+                  <Music className="w-3.5 h-3.5 text-fuchsia-400" />
+                  Música / Trilha de Fundo (opcional)
+                </label>
+                <select
+                  value={form.config.music_track || ''}
+                  onChange={(e) => setCfg('music_track', e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                >
+                  <option value="">Manter áudio original do vídeo (sem música extra)</option>
+                  {musicOptions.map((m) => (
+                    <option key={m.value || m.id} value={m.value || m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                {form.config.music_track && (
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.config.music_replace_original)}
+                      onChange={(e) => setCfg('music_replace_original', e.target.checked)}
+                      className="accent-fuchsia-500"
+                    />
+                    Substituir 100% o áudio original pela música selecionada
+                  </label>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* BLOCO 3: Legenda & Cadência de Posts */}
+          {/* BLOCO 3: Legenda & Cadência */}
           <div className="space-y-3 pt-3 border-t border-zinc-800/80">
             <div className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
               3. Legenda & Distribuição dos Posts
@@ -1270,7 +1554,7 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
               {form.mode !== 'ai_series' && (
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">
-                    Quantidade total por rodada
+                    {form.mode === 'long_clips' ? 'Cortes por rodada' : 'Quantidade por rodada'}
                   </label>
                   <input
                     type="number"

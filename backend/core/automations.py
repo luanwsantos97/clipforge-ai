@@ -23,14 +23,19 @@ _file_lock = threading.Lock()
 
 AUTOMATION_MODES: list[dict[str, str]] = [
     {
+        "id": "long_clips",
+        "label": "Cortes de Vídeos Longos (IA)",
+        "desc": "Busca vídeos longos/podcasts do nicho (ou seus links), transcreve, corta os melhores momentos 9:16 com legendas e agenda.",
+    },
+    {
         "id": "radar_reels",
-        "label": "Radar → Vídeos 9:16 do Nicho",
-        "desc": "Filtra vídeos precisos do nicho, adapta com o card da página e publica 1 agora + agenda os demais.",
+        "label": "Busca Automática de Vídeos (Radar)",
+        "desc": "Busca vídeos virais do nicho (9:16 ou 16:9), adapta com card/legenda/música e publica 1 agora + agenda os demais.",
     },
     {
         "id": "ai_series",
-        "label": "Sequência de Novelas / Séries IA",
-        "desc": "Cria roteiro completo, renderiza Parte 1, 2, 3... com Voz IA + trilha e agenda na ordem exata.",
+        "label": "Novelas & Séries IA (Capítulos)",
+        "desc": "Cria roteiro completo (Novela, Retrô 80/90/2000, Fé...), renderiza Parte 1, 2, 3... e agenda em sequência exata.",
     },
     {
         "id": "image_posts",
@@ -38,13 +43,72 @@ AUTOMATION_MODES: list[dict[str, str]] = [
         "desc": "Sorteia lugares reais do Brasil/Mundo, gera cards 4:5 verificados com fontes e agenda no Facebook.",
     },
     {
+        "id": "url_batch",
+        "label": "Fila de Links (Downloader)",
+        "desc": "Pega os próximos links inéditos (TikTok, YouTube, IG, FB), baixa limpo, adapta e publica/agenda automaticamente.",
+    },
+    {
         "id": "library_drip",
         "label": "Fila da Biblioteca (Já Prontos)",
-        "desc": "Pega vídeos inéditos já prontos na Biblioteca, gera legendas virais únicas e distribui na agenda.",
+        "desc": "Pega vídeos inéditos já prontos na Biblioteca (Cortes, Adaptados, Séries ou Baixados) e distribui na agenda.",
     },
 ]
 
 AUTOMATION_PRESETS: list[dict[str, Any]] = [
+    {
+        "preset_id": "cortes_podcast_diario",
+        "name": "Cortes de Podcasts & Entrevistas 9:16 (Auto-busca · 5 cortes · a cada 2h)",
+        "badge": "Cortes Longos",
+        "mode": "long_clips",
+        "platforms": ["instagram"],
+        "schedule_type": "daily",
+        "run_at_time": "08:00",
+        "publish_first_now": True,
+        "post_count": 5,
+        "post_interval_hours": 2.0,
+        "caption_mode": "viral_foreign",
+        "config": {
+            "niche": "podcasts",
+            "source": "auto_resilient",
+            "language": "pt",
+            "strict_niche": True,
+            "preset": "podcast",
+            "focus": "cortes polêmicos, insights fortes e histórias virais",
+            "clip_min_duration": 20,
+            "clip_max_duration": 65,
+            "layout": "full",
+            "subtitle_enabled": True,
+            "apply_page_template": False,
+            "custom_urls": "",
+        },
+    },
+    {
+        "preset_id": "cortes_fe_pregacao",
+        "name": "Cortes Cristãos · Pregações & Mensagens 9:16 (4 cortes · a cada 3h)",
+        "badge": "Cortes Fé",
+        "mode": "long_clips",
+        "platforms": ["instagram"],
+        "schedule_type": "daily",
+        "run_at_time": "07:00",
+        "publish_first_now": True,
+        "post_count": 4,
+        "post_interval_hours": 3.0,
+        "caption_mode": "card_text",
+        "config": {
+            "niche": "religiao",
+            "source": "auto_resilient",
+            "language": "pt",
+            "strict_niche": True,
+            "preset": "general",
+            "focus": "mensagens emocionantes de fé, esperança, Bíblia e superação",
+            "clip_min_duration": 25,
+            "clip_max_duration": 70,
+            "layout": "full",
+            "subtitle_enabled": True,
+            "apply_page_template": False,
+            "custom_urls": "",
+        },
+    },
     {
         "preset_id": "viagens_diario_ig",
         "name": "Viagens Paradisíacas 9:16 · 1 Agora + 8 a cada 1h",
@@ -75,11 +139,11 @@ AUTOMATION_PRESETS: list[dict[str, Any]] = [
     {
         "preset_id": "fe_biblia_diario",
         "name": "Religião Cristã · Fé & Bíblia 9:16 (6/dia · a cada 2h)",
-        "badge": "Fé & Reflexão",
+        "badge": "Busca Vídeos",
         "mode": "radar_reels",
         "platforms": ["instagram"],
         "schedule_type": "daily",
-        "run_at_time": "07:00",
+        "run_at_time": "07:30",
         "publish_first_now": True,
         "post_count": 6,
         "post_interval_hours": 2.0,
@@ -165,6 +229,27 @@ AUTOMATION_PRESETS: list[dict[str, Any]] = [
             "aspect_ratio": "4:5",
             "badge_color_hex": "#DC2626",
             "image_engine": "auto",
+        },
+    },
+    {
+        "preset_id": "downloader_fila_links",
+        "name": "Fila de Links (TikTok / YouTube / IG / FB · Baixar + Agendar)",
+        "badge": "Downloader",
+        "mode": "url_batch",
+        "platforms": ["instagram"],
+        "schedule_type": "manual",
+        "run_at_time": "09:00",
+        "publish_first_now": True,
+        "post_count": 5,
+        "post_interval_hours": 2.0,
+        "caption_mode": "viral_foreign",
+        "config": {
+            "urls_text": "",
+            "apply_page_template": True,
+            "card_theme": "light",
+            "auto_viral_header": True,
+            "auto_crop_static": True,
+            "subtitle_enabled": False,
         },
     },
     {
@@ -270,7 +355,7 @@ def create_automation_rule(payload: dict[str, Any]) -> dict[str, Any]:
     default_profile_id = viral.get("active_profile_id") or ((viral.get("profiles") or [{}])[0].get("id") if viral.get("profiles") else "")
 
     mode = str(payload.get("mode") or "radar_reels").strip()
-    if mode not in {"radar_reels", "ai_series", "image_posts", "library_drip"}:
+    if mode not in {"long_clips", "radar_reels", "ai_series", "image_posts", "url_batch", "library_drip"}:
         raise ValueError(f"Modo de automação inválido: {mode}")
 
     platforms = [str(p).lower() for p in (payload.get("platforms") or ["instagram"]) if str(p).strip()]
@@ -653,14 +738,28 @@ def _execute_radar_reels(rule: dict[str, Any], settings: dict[str, Any], log_fn)
                 if vc and vc.get("theme"):
                     recent_themes.append(str(vc["theme"]))
 
+            subtitles_on = bool(cfg.get("subtitle_enabled", False))
+            segments: list[dict[str, Any]] = []
+            if subtitles_on:
+                try:
+                    from backend.core.subtitles import build_review_segments
+                    from backend.core.transcriber import transcribe_video
+
+                    tr = transcribe_video(src_path, settings)
+                    words = tr.get("words") or []
+                    if words:
+                        segments = build_review_segments(words, clip_start=0.0)
+                except Exception as sub_exc:
+                    log_fn(f"Aviso nas legendas automáticas (seguindo sem legenda): {str(sub_exc)[:90]}")
+
             clip_id = f"clip_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
             render_clip(
                 source_video=src_path,
                 clip_id=clip_id,
                 start=0.0,
                 end=dur,
-                segments=[],
-                studio_cfg={**settings.get("studio", {}), "layout": "full", "subtitle_enabled": False},
+                segments=segments,
+                studio_cfg={**settings.get("studio", {}), "layout": "full", "subtitle_enabled": bool(subtitles_on and segments)},
                 brand_cfg={"enabled": False},
                 metadata={
                     "title": str(cand.get("title") or src_path.stem)[:120],
@@ -854,6 +953,358 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
     }
 
 
+def _execute_long_clips(rule: dict[str, Any], settings: dict[str, Any], log_fn) -> dict[str, Any]:
+    """Modo 0: Cortes Automáticos de Vídeos Longos (Podcasts, Pregações, Entrevistas, Lives).
+    Busca vídeo longo inédito do nicho (ou usa links fornecidos) -> Whisper -> Curadoria IA -> Cortes 9:16 -> Agenda.
+    """
+    from backend.core.composer import render_clip
+    from backend.core.curator import curate_moments
+    from backend.core.media_intake import download_media, probe_video
+    from backend.core.subtitles import build_review_segments
+    from backend.core.transcriber import transcribe_video
+    from backend.core.viral_combo import generate_publish_kit, generate_viral_foreign_caption
+    from backend.core.viral_radar import search_viral_videos
+
+    cfg = rule.get("config") or {}
+    niche = str(cfg.get("niche") or "podcasts")
+    source_pref = str(cfg.get("source") or "auto_resilient")
+    lang = str(cfg.get("language") or "pt")
+    strict_niche = bool(cfg.get("strict_niche", True))
+    preset = str(cfg.get("preset") or "podcast")
+    focus = str(cfg.get("focus") or "").strip()
+    max_clips = max(1, min(12, int(rule.get("post_count") or 5)))
+    clip_min_dur = max(10.0, float(cfg.get("clip_min_duration") or 20.0))
+    clip_max_dur = max(clip_min_dur + 10.0, float(cfg.get("clip_max_duration") or 65.0))
+    layout = str(cfg.get("layout") or "full")
+    subtitles_on = bool(cfg.get("subtitle_enabled", True))
+    apply_tpl = bool(cfg.get("apply_page_template", False))
+    card_theme = str(cfg.get("card_theme") or "light")
+
+    viral_cfg = settings.get("viral") or {}
+    ai_cfg = settings.get("ai") or {}
+    profiles = viral_cfg.get("profiles") or []
+    profile_id = rule.get("profile_id") or viral_cfg.get("active_profile_id")
+    active_prof = next((p for p in profiles if p.get("id") == profile_id), profiles[0] if profiles else None)
+
+    used_urls = _collect_used_source_urls()
+
+    # 1) Links manuais (se fornecidos) OU busca automática de vídeos longos do nicho
+    raw_custom = str(cfg.get("custom_urls") or "").strip()
+    candidate_urls: list[dict[str, Any]] = []
+    if raw_custom:
+        for line in raw_custom.splitlines():
+            u = line.strip()
+            if u.startswith("http") and u.rstrip("/").lower() not in used_urls:
+                candidate_urls.append({"url": u, "title": u, "platform": "custom"})
+        log_fn(f"Fila manual de vídeos longos: {len(candidate_urls)} link(s) ainda não cortados.")
+    else:
+        log_fn(f"Buscando vídeos longos inéditos (16:9) do nicho '{niche}' (idioma={lang})...")
+        if source_pref == "auto_resilient":
+            plan = [("all", lang), ("dailymotion", lang), ("dailymotion", "en")]
+        else:
+            plan = [(source_pref, lang)]
+        seen = set(used_urls)
+        for src, s_lang in plan:
+            try:
+                res = search_viral_videos(
+                    niche=niche,
+                    source=src,
+                    orientation="16:9",
+                    sort_by="views",
+                    strict_niche=strict_niche,
+                    language=s_lang,
+                    max_duration=5400,
+                    limit=25,
+                    page=1,
+                )
+                for it in res.get("items") or []:
+                    u = str(it.get("url") or "").strip()
+                    norm = u.rstrip("/").lower()
+                    dur = it.get("duration")
+                    if not u or norm in seen:
+                        continue
+                    # Precisa ter duração suficiente para gerar cortes (pelo menos 90s)
+                    if dur is not None and int(dur) < 90:
+                        continue
+                    seen.add(norm)
+                    candidate_urls.append(it)
+            except Exception as exc:
+                log_fn(f"Aviso ao buscar vídeos longos em '{src}': {str(exc)[:100]}")
+            if len(candidate_urls) >= 8:
+                break
+
+    if not candidate_urls:
+        raise RuntimeError(f"Nenhum vídeo longo inédito encontrado para o nicho '{niche}'.")
+
+    # 2) Baixa o primeiro vídeo longo válido e faz transcrição + curadoria IA
+    chosen_src: Path | None = None
+    chosen_cand: dict[str, Any] | None = None
+    meta: dict[str, Any] = {}
+    for cand in candidate_urls[:6]:
+        try:
+            log_fn(f"Baixando vídeo longo ({cand.get('platform', '').upper()}): {str(cand.get('title', ''))[:60]}...")
+            p = download_media(str(cand["url"]))
+            m = probe_video(p)
+            if float(m.get("duration") or 0) < max(45.0, clip_min_dur + 10.0):
+                log_fn(f"Pulando vídeo curto demais para cortes ({m.get('duration', 0):.1f}s).")
+                continue
+            chosen_src, chosen_cand, meta = p, cand, m
+            break
+        except Exception as exc:
+            log_fn(f"Candidato longo ignorado: {str(exc)[:100]} — tentando próximo...")
+
+    if not chosen_src or not chosen_cand:
+        raise RuntimeError("Não foi possível baixar nenhum vídeo longo válido nesta rodada.")
+
+    log_fn(f"Vídeo longo pronto ({meta['duration']:.0f}s). Iniciando transcrição Whisper...")
+    transcript = transcribe_video(chosen_src, settings)
+    words = transcript.get("words") or []
+    if not words:
+        raise RuntimeError("A transcrição não detectou falas no vídeo longo escolhido.")
+
+    log_fn(f"Curadoria IA selecionando até {max_clips} momentos virais ({clip_min_dur:.0f}s–{clip_max_dur:.0f}s)...")
+    moments = curate_moments(
+        words=words,
+        duration=float(meta["duration"]),
+        ai_cfg=ai_cfg,
+        preset=preset,
+        focus=focus,
+        max_clips=max_clips,
+        min_duration=clip_min_dur,
+        max_duration=clip_max_dur,
+        skip_start=0.0,
+    )
+    if not moments:
+        raise RuntimeError("A IA não encontrou momentos virais suficientes neste vídeo longo.")
+
+    created_ids: list[str] = []
+    recent_themes: list[str] = []
+    for idx, moment in enumerate(moments[:max_clips], start=1):
+        start_t = float(moment["start"])
+        end_t = float(moment["end"])
+        title = str(moment.get("title") or f"Corte {idx}")[:120]
+        log_fn(f"Renderizando corte {idx}/{len(moments[:max_clips])}: {title} ({end_t - start_t:.1f}s)...")
+
+        clip_words = [
+            w for w in words
+            if start_t <= ((float(w["start"]) + float(w["end"])) / 2.0) <= end_t
+        ]
+        segments = build_review_segments(clip_words, clip_start=start_t) if subtitles_on else []
+
+        page_tpl = None
+        if apply_tpl and active_prof:
+            page_tpl = {
+                "profile": active_prof,
+                "header_text": title,
+                "text_align": "center",
+                "font_size": 54,
+                "card_theme": card_theme,
+            }
+
+        publish_kit = None
+        if rule.get("caption_mode") in ("publish_kit", "combined"):
+            clip_txt = " ".join(s.get("text", "") for s in segments) or title
+            publish_kit = generate_publish_kit(
+                transcript_text=clip_txt,
+                clip_title=title,
+                ai_cfg=ai_cfg,
+                language=lang,
+            )
+
+        vc = None
+        if rule.get("caption_mode") in ("viral_foreign", "combined") or viral_cfg.get("foreign_caption_enabled"):
+            vc = generate_viral_foreign_caption(
+                ai_cfg=ai_cfg,
+                language=str(viral_cfg.get("foreign_caption_language") or "ja"),
+                custom_theme=str(viral_cfg.get("foreign_caption_custom_theme") or ""),
+                recent_themes=recent_themes,
+                similarity_percent=int(viral_cfg.get("foreign_caption_similarity") or 75),
+                base_caption=str(viral_cfg.get("foreign_caption_base_text") or ""),
+                themes_pt=viral_cfg.get("foreign_caption_themes_pt") or None,
+            )
+            if vc and vc.get("theme"):
+                recent_themes.append(str(vc["theme"]))
+
+        clip_id = f"clip_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        render_clip(
+            source_video=chosen_src,
+            clip_id=clip_id,
+            start=start_t,
+            end=end_t,
+            segments=segments,
+            studio_cfg={**settings.get("studio", {}), "layout": layout, "subtitle_enabled": bool(subtitles_on and segments)},
+            brand_cfg=settings.get("brand", {"enabled": False}),
+            metadata={
+                "title": title,
+                "reason": str(moment.get("reason") or f"Corte IA ({niche})"),
+                "score": int(moment.get("score") or 90),
+                "mode": "clips",
+                "source_url": str(chosen_cand["url"]),
+            },
+            page_template=page_tpl,
+            publish_kit=publish_kit,
+            viral_caption=vc,
+        )
+        out_mp4 = CLIPS_DIR / f"{clip_id}.mp4"
+        if out_mp4.exists() and out_mp4.stat().st_size > 40_000:
+            created_ids.append(clip_id)
+            log_fn(f"✓ Corte {idx} pronto na Biblioteca ({clip_id}).")
+
+    if not created_ids:
+        raise RuntimeError("Nenhum corte foi renderizado com sucesso.")
+
+    dispatch = _dispatch_clips_to_schedule(rule, created_ids, settings, log_fn)
+    return {
+        "created_clips": created_ids,
+        "published_now": dispatch["published_now"],
+        "scheduled": dispatch["scheduled"],
+        "summary": f"{len(created_ids)} corte(s) 9:16 gerados de vídeo longo ({niche}) · {dispatch['published_now']} publicado agora · {dispatch['scheduled']} agendados.",
+    }
+
+
+def _execute_url_batch(rule: dict[str, Any], settings: dict[str, Any], log_fn) -> dict[str, Any]:
+    """Modo 5: Fila de Links (Downloader Automático — TikTok, YouTube, Instagram, Facebook).
+    Pega os próximos N links ainda não usados da fila -> Baixa limpo -> Adapta (opcional) -> Publica/Agenda.
+    """
+    from backend.core.auto_crop import detect_active_video_box
+    from backend.core.composer import render_clip
+    from backend.core.media_intake import download_media, probe_video
+    from backend.core.viral_combo import generate_viral_card_headline, generate_viral_foreign_caption
+
+    cfg = rule.get("config") or {}
+    raw_urls = str(cfg.get("urls_text") or "").strip()
+    target_count = max(1, min(20, int(rule.get("post_count") or 5)))
+    apply_tpl = bool(cfg.get("apply_page_template", True))
+    card_theme = str(cfg.get("card_theme") or "light")
+    auto_header = bool(cfg.get("auto_viral_header", True))
+    auto_crop = bool(cfg.get("auto_crop_static", True))
+    subtitles_on = bool(cfg.get("subtitle_enabled", False))
+
+    viral_cfg = settings.get("viral") or {}
+    ai_cfg = settings.get("ai") or {}
+    profiles = viral_cfg.get("profiles") or []
+    profile_id = rule.get("profile_id") or viral_cfg.get("active_profile_id")
+    active_prof = next((p for p in profiles if p.get("id") == profile_id), profiles[0] if profiles else None)
+
+    used_urls = _collect_used_source_urls()
+    pending_urls: list[str] = []
+    seen = set(used_urls)
+    for line in raw_urls.splitlines():
+        u = line.strip()
+        norm = u.rstrip("/").lower()
+        if u.startswith("http") and norm not in seen:
+            seen.add(norm)
+            pending_urls.append(u)
+
+    if not pending_urls:
+        raise RuntimeError("Nenhum link inédito pendente na fila. Cole novos links (1 por linha) nesta automação.")
+
+    log_fn(f"Fila de Links: {len(pending_urls)} link(s) inédito(s) encontrados. Processando até {target_count}...")
+    created_ids: list[str] = []
+    recent_headers: list[str] = []
+    recent_themes: list[str] = []
+
+    for url in pending_urls:
+        if len(created_ids) >= target_count:
+            break
+        try:
+            log_fn(f"[{len(created_ids) + 1}/{target_count}] Baixando link: {url[:65]}...")
+            src_path = download_media(url)
+            info = probe_video(src_path)
+            dur = float(info.get("duration") or 0.0)
+            if dur < 2.0:
+                log_fn("Pulando mídia inválida ou sem duração.")
+                continue
+
+            crop_box = detect_active_video_box(src_path) if auto_crop else None
+            header_txt = ""
+            if apply_tpl and auto_header:
+                hl = generate_viral_card_headline(
+                    source_title=src_path.stem,
+                    niche=str((active_prof or {}).get("theme") or "geral"),
+                    ai_cfg=ai_cfg,
+                    exclude_recent=recent_headers,
+                )
+                header_txt = str(hl.get("headline") or "").strip() if isinstance(hl, dict) else str(hl or "").strip()
+                if header_txt:
+                    recent_headers.append(header_txt)
+
+            page_tpl = None
+            if apply_tpl and active_prof:
+                page_tpl = {
+                    "profile": active_prof,
+                    "header_text": header_txt,
+                    "text_align": "center",
+                    "font_size": 56,
+                    "card_theme": card_theme,
+                }
+
+            segments: list[dict[str, Any]] = []
+            if subtitles_on:
+                try:
+                    from backend.core.subtitles import build_review_segments
+                    from backend.core.transcriber import transcribe_video
+
+                    tr = transcribe_video(src_path, settings)
+                    words = tr.get("words") or []
+                    if words:
+                        segments = build_review_segments(words, clip_start=0.0)
+                except Exception:
+                    pass
+
+            vc = None
+            if rule.get("caption_mode") in ("viral_foreign", "combined") or viral_cfg.get("foreign_caption_enabled"):
+                vc = generate_viral_foreign_caption(
+                    ai_cfg=ai_cfg,
+                    language=str(viral_cfg.get("foreign_caption_language") or "ja"),
+                    custom_theme=str(viral_cfg.get("foreign_caption_custom_theme") or ""),
+                    recent_themes=recent_themes,
+                    similarity_percent=int(viral_cfg.get("foreign_caption_similarity") or 75),
+                    base_caption=str(viral_cfg.get("foreign_caption_base_text") or ""),
+                    themes_pt=viral_cfg.get("foreign_caption_themes_pt") or None,
+                )
+                if vc and vc.get("theme"):
+                    recent_themes.append(str(vc["theme"]))
+
+            clip_id = f"clip_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+            render_clip(
+                source_video=src_path,
+                clip_id=clip_id,
+                start=0.0,
+                end=dur,
+                segments=segments,
+                studio_cfg={**settings.get("studio", {}), "layout": "full", "subtitle_enabled": bool(subtitles_on and segments)},
+                brand_cfg={"enabled": False},
+                metadata={
+                    "title": header_txt or src_path.stem[:100],
+                    "reason": "Piloto Automático (Fila de Links)",
+                    "score": 92,
+                    "mode": "downloaded",
+                    "source_url": url,
+                },
+                page_template=page_tpl,
+                source_crop_box=crop_box,
+                viral_caption=vc,
+            )
+            out_mp4 = CLIPS_DIR / f"{clip_id}.mp4"
+            if out_mp4.exists() and out_mp4.stat().st_size > 40_000:
+                created_ids.append(clip_id)
+                log_fn(f"✓ Link {len(created_ids)}/{target_count} pronto na Biblioteca ({clip_id}).")
+        except Exception as exc:
+            log_fn(f"Falha no link ({str(exc)[:100]}) — seguindo para o próximo...")
+
+    if not created_ids:
+        raise RuntimeError("Não foi possível baixar/adaptar nenhum link da fila nesta rodada.")
+
+    dispatch = _dispatch_clips_to_schedule(rule, created_ids, settings, log_fn)
+    return {
+        "created_clips": created_ids,
+        "published_now": dispatch["published_now"],
+        "scheduled": dispatch["scheduled"],
+        "summary": f"{len(created_ids)} vídeo(s) baixados da fila · {dispatch['published_now']} publicado agora · {dispatch['scheduled']} agendados.",
+    }
+
+
 def _execute_library_drip(rule: dict[str, Any], settings: dict[str, Any], log_fn) -> dict[str, Any]:
     """Modo 4: Pega vídeos ainda não publicados da Biblioteca -> Gera legendas únicas -> Publica/Agenda."""
     from backend.core.publisher import load_jobs
@@ -990,12 +1441,16 @@ class AutomationRunner:
         error_msg = None
         try:
             mode = rule.get("mode")
-            if mode == "radar_reels":
+            if mode == "long_clips":
+                details = _execute_long_clips(rule, settings, log_fn)
+            elif mode == "radar_reels":
                 details = _execute_radar_reels(rule, settings, log_fn)
             elif mode == "ai_series":
                 details = _execute_ai_series(rule, settings, log_fn)
             elif mode == "image_posts":
                 details = _execute_image_posts(rule, settings, log_fn)
+            elif mode == "url_batch":
+                details = _execute_url_batch(rule, settings, log_fn)
             elif mode == "library_drip":
                 details = _execute_library_drip(rule, settings, log_fn)
             else:

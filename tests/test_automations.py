@@ -43,13 +43,13 @@ def test_automations_rest_crud(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(automations, "AUTOMATIONS_FILE", tmp_path / "automations.json")
     client = TestClient(app)
 
-    # Lista inicial (vazia, mas retorna modes + 6 presets)
+    # Lista inicial (vazia, mas retorna 6 modes + 9 presets)
     r0 = client.get("/api/automations")
     assert r0.status_code == 200
     body0 = r0.json()
     assert body0["rules"] == []
-    assert len(body0["modes"]) == 4
-    assert len(body0["presets"]) >= 6
+    assert len(body0["modes"]) == 6
+    assert len(body0["presets"]) >= 9
 
     # Cria regra
     r1 = client.post(
@@ -321,3 +321,120 @@ def test_execute_image_posts_and_library_drip(tmp_path: Path, monkeypatch):
     assert "clip_used" not in res_lib["created_clips"]
     assert res_lib["published_now"] == 1
     assert res_lib["scheduled"] == 1
+
+
+def test_execute_long_clips_and_url_batch(tmp_path: Path, monkeypatch):
+    clips_dir = tmp_path / "clips_all"
+    clips_dir.mkdir()
+    monkeypatch.setattr(automations, "CLIPS_DIR", clips_dir)
+    monkeypatch.setattr(automations, "_collect_used_source_urls", lambda: {"https://tiktok.test/already-posted"})
+
+    from backend.core import auto_crop, composer, curator, media_intake, publisher, subtitles, transcriber, viral_combo, viral_radar
+
+    fake_src = tmp_path / "long_podcast.mp4"
+    fake_src.write_bytes(b"0" * 60_000)
+
+    monkeypatch.setattr(
+        viral_radar,
+        "search_viral_videos",
+        lambda **kw: {
+            "items": [
+                {"url": "https://dm.test/pod1", "title": "Podcast Empreendedorismo Completo", "duration": 1800, "platform": "dailymotion", "viral_score": 96},
+            ]
+        },
+    )
+    monkeypatch.setattr(media_intake, "download_media", lambda url: fake_src)
+    monkeypatch.setattr(media_intake, "probe_video", lambda p: {"duration": 1800.0})
+    monkeypatch.setattr(auto_crop, "detect_active_video_box", lambda p: None)
+    monkeypatch.setattr(
+        transcriber,
+        "transcribe_video",
+        lambda p, s: {
+            "language": "pt",
+            "words": [
+                {"start": 10.0, "end": 12.0, "word": "Segredo"},
+                {"start": 12.1, "end": 15.0, "word": "revelado"},
+                {"start": 100.0, "end": 103.0, "word": "Virada"},
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        curator,
+        "curate_moments",
+        lambda **kw: [
+            {"start": 10.0, "end": 40.0, "title": "O segredo do sucesso", "reason": "Gancho forte", "score": 95},
+            {"start": 95.0, "end": 135.0, "title": "A virada improvável", "reason": "História viral", "score": 92},
+        ],
+    )
+    monkeypatch.setattr(subtitles, "build_review_segments", lambda words, clip_start=0.0: [{"start": 0.0, "end": 2.0, "text": "Teste"}])
+
+    themes = iter(["PODCAST1", "PODCAST2", "LINK1", "LINK2"])
+    monkeypatch.setattr(
+        viral_combo,
+        "generate_viral_foreign_caption",
+        lambda **kw: (lambda t: {"theme": t, "caption": f"#TV番組『{t}』テスト◆公式"})(next(themes)),
+    )
+    monkeypatch.setattr(
+        viral_combo,
+        "generate_viral_card_headline",
+        lambda **kw: {"headline": "Veja até o final!"},
+    )
+
+    def fake_render(**kw):
+        cid = kw["clip_id"]
+        (clips_dir / f"{cid}.mp4").write_bytes(b"9" * 60_000)
+        (clips_dir / f"{cid}.json").write_text(
+            json.dumps({"id": cid, "title": kw["metadata"]["title"], "mode": kw["metadata"]["mode"], "viral_caption": kw["viral_caption"]}),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(composer, "render_clip", fake_render)
+    monkeypatch.setattr(
+        publisher,
+        "create_publish_jobs",
+        lambda **kw: [{"id": f"j_{c}", "platform": "instagram", "status": "published" if kw.get("publish_now") else "scheduled"} for c in kw["clip_ids"]],
+    )
+
+    settings = {"ai": {}, "studio": {}, "viral": {"foreign_caption_base_text": "#TV番組『ZECA』◆公式"}}
+
+    # 1) Cortes de Vídeos Longos (auto-busca)
+    res_long = automations._execute_long_clips(
+        {
+            "id": "auto_long",
+            "mode": "long_clips",
+            "platforms": ["instagram"],
+            "publish_first_now": True,
+            "post_count": 2,
+            "post_interval_hours": 2.0,
+            "caption_mode": "viral_foreign",
+            "config": {"niche": "podcasts", "subtitle_enabled": True},
+        },
+        settings,
+        lambda m: None,
+    )
+    assert len(res_long["created_clips"]) == 2
+    assert res_long["published_now"] == 1
+    assert res_long["scheduled"] == 1
+
+    # 2) Fila de Links (Downloader Automático) — pula o link já postado e processa os 2 novos
+    res_url = automations._execute_url_batch(
+        {
+            "id": "auto_url",
+            "mode": "url_batch",
+            "platforms": ["instagram"],
+            "publish_first_now": True,
+            "post_count": 5,
+            "post_interval_hours": 1.0,
+            "caption_mode": "viral_foreign",
+            "config": {
+                "urls_text": "https://tiktok.test/already-posted\nhttps://tiktok.test/new-1\nhttps://youtube.test/shorts/new-2",
+                "apply_page_template": False,
+            },
+        },
+        settings,
+        lambda m: None,
+    )
+    assert len(res_url["created_clips"]) == 2
+    assert res_url["published_now"] == 1
+    assert res_url["scheduled"] == 1
+
