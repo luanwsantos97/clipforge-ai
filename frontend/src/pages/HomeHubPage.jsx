@@ -18,6 +18,7 @@ import {
   HelpCircle,
   ChevronDown,
   ChevronUp,
+  Bot,
 } from 'lucide-react'
 import { api } from '../api/client'
 
@@ -297,8 +298,15 @@ export default function HomeHubPage({ settings, activeProfile, onNavigate, onOpe
       </div>
 
       {/* Atalhos Rápidos de Pós-Produção & Marca */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {[
+          {
+            id: 'automations',
+            title: 'Piloto Automático',
+            sub: 'Posts pontuais, novelas em série e fila',
+            icon: Bot,
+            color: 'text-emerald-400',
+          },
           {
             id: 'gallery',
             title: 'Biblioteca de Vídeos',

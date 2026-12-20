@@ -29,6 +29,23 @@ export const api = {
     }),
   getDownloaderStatus: () => request('/api/downloader/status'),
   clearDownloaderHistory: () => request('/api/downloader/clear', { method: 'POST' }),
+  listAutomations: () => request('/api/automations'),
+  createAutomation: (payload) =>
+    request('/api/automations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }),
+  updateAutomation: (ruleId, payload) =>
+    request(`/api/automations/${encodeURIComponent(ruleId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }),
+  deleteAutomation: (ruleId) =>
+    request(`/api/automations/${encodeURIComponent(ruleId)}`, { method: 'DELETE' }),
+  runAutomationNow: (ruleId) =>
+    request(`/api/automations/${encodeURIComponent(ruleId)}/run-now`, { method: 'POST' }),
   getPresets: () => request('/api/presets'),
   getSettings: () => request('/api/settings'),
   getCookiesStatus: () => request('/api/settings/cookies-status'),
@@ -410,4 +427,24 @@ export const api = {
     }),
   deleteImagePost: (postId) =>
     request(`/api/image-posts/${encodeURIComponent(postId)}`, { method: 'DELETE' }),
+
+  listAutomations: () => request('/api/automations'),
+  createAutomation: (payload) =>
+    request('/api/automations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  updateAutomation: (ruleId, payload) =>
+    request(`/api/automations/${encodeURIComponent(ruleId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteAutomation: (ruleId) =>
+    request(`/api/automations/${encodeURIComponent(ruleId)}`, { method: 'DELETE' }),
+  runAutomationNow: (ruleId) =>
+    request(`/api/automations/${encodeURIComponent(ruleId)}/run-now`, {
+      method: 'POST',
+    }),
 }

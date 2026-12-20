@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.api.routes_ai_series import router as ai_series_router
+from backend.api.routes_automations import router as automations_router
 from backend.api.routes_clips import router as clips_router
 from backend.api.routes_downloader import router as downloader_router
 from backend.api.routes_image_posts import router as image_posts_router
@@ -21,6 +22,7 @@ from backend.api.routes_pipeline import router as pipeline_router
 from backend.api.routes_publish import router as publish_router
 from backend.api.routes_radar import router as radar_router
 from backend.api.routes_settings import router as settings_router
+from backend.core.automations import automation_runner
 from backend.core.config import BASE_DIR, CACHE_DIR, ensure_dirs
 from backend.core.publisher import scheduler_worker
 
@@ -30,7 +32,9 @@ ensure_dirs()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     scheduler_worker.start()
+    automation_runner.start_scheduler()
     yield
+    automation_runner.stop_scheduler()
     scheduler_worker.stop()
 
 
@@ -57,6 +61,7 @@ app.include_router(radar_router)
 app.include_router(ai_series_router)
 app.include_router(image_posts_router)
 app.include_router(downloader_router)
+app.include_router(automations_router)
 
 
 @app.get("/api/health")

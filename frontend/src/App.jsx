@@ -21,6 +21,7 @@ import {
   Power,
   RotateCw,
   Download,
+  Bot,
 } from 'lucide-react'
 import { api } from './api/client'
 import HelpDrawer from './components/HelpDrawer'
@@ -34,6 +35,7 @@ import StudioPage from './pages/StudioPage'
 import GalleryPage from './pages/GalleryPage'
 import PagesManagerPage from './pages/PagesManagerPage'
 import PublishPage from './pages/PublishPage'
+import AutomationsPage from './pages/AutomationsPage'
 import SettingsPage from './pages/SettingsPage'
 
 const NAV_GROUPS = [
@@ -117,6 +119,13 @@ const NAV_GROUPS = [
         subtitle: 'Prévia real, capa padrão travável do Instagram, música por vídeo e nuvem Meta',
         icon: CalendarClock,
         accent: 'sky',
+      },
+      {
+        id: 'automations',
+        label: 'Piloto Automático',
+        subtitle: 'Automações pontuais por nicho, sequência de novelas IA, posts de imagem e fila agendada',
+        icon: Bot,
+        accent: 'emerald',
       },
     ],
   },
@@ -675,6 +684,15 @@ export default function App() {
                   clearPreselected={() => setPreselectedClipIds([])}
                   onSettingsUpdated={refreshSettings}
                   notify={notify}
+                />
+              )}
+              {activeTab === 'automations' && settings && (
+                <AutomationsPage
+                  settings={settings}
+                  activeProfile={activeProfile}
+                  notify={notify}
+                  onGoPublish={() => navigateTo('publish')}
+                  onGoGallery={() => navigateTo('gallery')}
                 />
               )}
               {activeTab === 'pages' && settings && (
