@@ -162,7 +162,7 @@ function buildDefaultForm(profileId = '') {
       num_chapters: 4,
       target_duration: 45,
       visual_style: 'paradise_4k',
-      image_engine: 'auto',
+      image_engine: 'wan_free_cascade',
       voice: 'pt-BR-AntonioNeural',
       burn_subtitles: true,
       show_chapter_badge: true,
@@ -1351,6 +1351,21 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                       <option value="painting">Pintura Dramática / Épica</option>
                     </select>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Motor de Vídeo / Cenas 9:16</label>
+                  <select
+                    value={form.config.image_engine || 'wan_free_cascade'}
+                    onChange={(e) => setCfg('image_engine', e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
+                  >
+                    <option value="wan_free_cascade">🚀 Vídeo Real IA Grátis (Wan 2.2 / LTX + 3D Parallax)</option>
+                    <option value="parallax_3d">✨ Motor 3D Parallax + Atmosfera (Ilimitado Local)</option>
+                    <option value="colab_gpu">🔥 Meu Colab GPU Grátis (LTX-Video / Wan 2.2)</option>
+                    <option value="auto">⚡ Auto Inteligente + 3D Parallax</option>
+                    <option value="pexels_video">🎬 Pexels Vídeos Reais 9:16</option>
+                  </select>
                 </div>
 
                 <div className="flex items-center gap-4 text-[11px] text-zinc-300 pt-1">

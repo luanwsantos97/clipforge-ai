@@ -413,7 +413,7 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-amber-300">
-                  HuggingFace Token (GRÁTIS · FLUX.1-schnell/dev · sem cartão)
+                  HuggingFace Token (GRÁTIS · FLUX + Vídeo Real Wan 2.2 / LTX ZeroGPU · sem cartão)
                 </label>
                 <a
                   href="https://huggingface.co/settings/tokens"
@@ -428,9 +428,52 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
                 type="password"
                 value={ai.hf_api_key || ''}
                 onChange={(e) => setAi({ ...ai, hf_api_key: e.target.value })}
-                placeholder="hf_... (gera todas as imagens IA em segundos sem espera!)"
+                placeholder="hf_... (libera FLUX + cota diária grátis de vídeo Wan 2.2 / LTX-Video!)"
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
               />
+            </div>
+
+            <div className="rounded-xl bg-emerald-950/20 border border-emerald-500/30 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-emerald-300">
+                  🚀 Servidor Colab GPU Grátis (LTX-Video / Wan 2.2 · Vídeo Real Ilimitado)
+                </label>
+                <div className="flex items-center gap-2">
+                  <a
+                    href="/api/ai-series/colab-notebook"
+                    download="ClipForge_Free_GPU_Video_Server.ipynb"
+                    className="px-2 py-0.5 rounded-md bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200"
+                  >
+                    Baixar Notebook (.ipynb)
+                  </a>
+                  <a
+                    href="https://colab.research.google.com/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] text-sky-300 hover:text-sky-200 underline"
+                  >
+                    Abrir Colab
+                  </a>
+                </div>
+              </div>
+              <input
+                type="url"
+                value={ai.colab_video_url || ''}
+                onChange={(e) => setAi({ ...ai, colab_video_url: e.target.value })}
+                placeholder="https://xxxx.trycloudflare.com (URL gerada ao rodar o notebook no Colab GPU T4)"
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                value={ai.hf_video_space || ''}
+                onChange={(e) => setAi({ ...ai, hf_video_space: e.target.value })}
+                placeholder="Space HuggingFace opcional (vazio = padrão Wan-AI/Wan2.2-I2V-A14B -> LTX-Video)"
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
+              />
+              <p className="text-[10px] text-zinc-400 leading-relaxed">
+                Quando a cota nuvem acabar ou o Colab estiver desligado, o ClipForge usa automaticamente o{' '}
+                <strong className="text-zinc-200">Motor Local 3D Parallax + Atmosfera</strong> sem travar!
+              </p>
             </div>
 
             <div className="space-y-1.5">

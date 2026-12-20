@@ -421,6 +421,21 @@ def capture_new_download_for_chapter(
     }
 
 
+@router.get("/colab-notebook")
+def download_colab_gpu_notebook():
+    """Baixa o notebook pronto de 1 clique do Google Colab (GPU T4 Grátis · LTX-Video) para conectar no ClipForge."""
+    from backend.core.config import BASE_DIR
+
+    nb_path = BASE_DIR / "notebooks" / "ClipForge_Free_GPU_Video_Server.ipynb"
+    if not nb_path.exists():
+        raise HTTPException(status_code=404, detail="Notebook Colab não encontrado.")
+    return FileResponse(
+        nb_path,
+        media_type="application/x-ipynb+json",
+        filename="ClipForge_Free_GPU_Video_Server.ipynb",
+    )
+
+
 @router.get("/{series_id}/chapters/{chapter_number}/scenes/{scene_number}/preview")
 def get_scene_preview(series_id: str, chapter_number: int, scene_number: int):
     img = AI_SERIES_DIR / series_id / f"ch_{chapter_number}" / f"sc_{scene_number}_raw.png"

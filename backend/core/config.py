@@ -108,6 +108,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "cf_account_id": "",
         "cf_api_token": "",
         "replicate_api_token": "",
+        "colab_video_url": "",
+        "hf_video_space": "",
     },
     "transcription": {
         "provider": "local_whisper",  # local_whisper | groq_whisper | openai_whisper | gemini_audio

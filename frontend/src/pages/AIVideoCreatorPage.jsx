@@ -137,7 +137,7 @@ export default function AIVideoCreatorPage({
   const [audioTracks, setAudioTracks] = useState([])
   const [voice, setVoice] = useState('pt-BR-AntonioNeural')
   const [rate, setRate] = useState('+5%')
-  const [imageEngine, setImageEngine] = useState('auto')
+  const [imageEngine, setImageEngine] = useState('wan_free_cascade')
   const [bgMusic, setBgMusic] = useState('__auto_theme__')
   const [bgMusicVol, setBgMusicVol] = useState(0.22)
   const [burnSubtitles, setBurnSubtitles] = useState(true)
@@ -533,6 +533,9 @@ export default function AIVideoCreatorPage({
       chatgpt: { label: 'ChatGPT', url: `https://chatgpt.com/?q=${encodeURIComponent(chatPrompt)}` },
       gemini: { label: 'Gemini / Nano Banana PRO', url: 'https://gemini.google.com/app' },
       flow: { label: 'Google Flow PRO', url: 'https://labs.google/fx/tools/flow' },
+      dreamina: { label: 'Dreamina (Grátis/dia)', url: 'https://dreamina.capcut.com/' },
+      pixverse: { label: 'PixVerse (Grátis/dia)', url: 'https://app.pixverse.ai/' },
+      kling: { label: 'Kling AI (Grátis/dia)', url: 'https://app.klingai.com/' },
     }[provider]
 
     setSceneWatcher({
@@ -1158,20 +1161,36 @@ export default function AIVideoCreatorPage({
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <a
+                        href="/api/ai-series/colab-notebook"
+                        download="ClipForge_Free_GPU_Video_Server.ipynb"
+                        className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:text-emerald-200 underline font-semibold"
+                        title="Notebook 1-clique para rodar LTX-Video / Wan 2.2 na GPU T4 grátis do Google Colab"
+                      >
+                        Baixar Colab GPU Grátis (.ipynb)
+                      </a>
+                      <a
                         href="https://labs.google/fx/tools/flow"
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] text-sky-300 hover:text-sky-200 underline"
                       >
-                        Abrir Google Flow (PRO) <ExternalLink className="w-3 h-3" />
+                        Google Flow <ExternalLink className="w-3 h-3" />
                       </a>
                       <a
-                        href="https://gemini.google.com/app"
+                        href="https://dreamina.capcut.com/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-fuchsia-300 hover:text-fuchsia-200 underline"
+                      >
+                        Dreamina <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <a
+                        href="https://app.klingai.com/"
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] text-amber-300 hover:text-amber-200 underline"
                       >
-                        Abrir Nano Banana / Gemini (PRO) <ExternalLink className="w-3 h-3" />
+                        Kling AI <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
                   </div>
@@ -1205,8 +1224,11 @@ export default function AIVideoCreatorPage({
                         onChange={(e) => setImageEngine(e.target.value)}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
                       >
-                        <option value="auto">✨ Auto Inteligente (melhor motor grátis/configurado)</option>
-                        <option value="flow_local">⚡ Google Flow / Nano Banana PRO (Meus Clipes/Fotos · 0% cobrança API)</option>
+                        <option value="wan_free_cascade">🚀 Vídeo Real IA Grátis (Wan 2.2 / LTX + 3D Parallax) · Recomendado</option>
+                        <option value="parallax_3d">✨ Motor 3D Parallax + Atmosfera (Ilimitado Local · Rápido)</option>
+                        <option value="colab_gpu">🔥 Meu Colab GPU Grátis (LTX-Video / Wan 2.2 · Notebook 1-Clique)</option>
+                        <option value="auto">⚡ Auto Inteligente (melhor motor grátis/configurado + 3D)</option>
+                        <option value="flow_local">🎬 Meus Clipes MP4/Fotos (Flow / Dreamina / PixVerse / Kling · 0% API)</option>
                         <option value="cf_flux">⚡ Cloudflare FLUX.1-schnell (GRÁTIS 10k/dia · ~3s · sem cartão)</option>
                         <option value="hf_flux">⚡ HuggingFace Multi-FLUX (Chave grátis · ~15s · sem cartão)</option>
                         <option value="together_flux">⚡ Together AI FLUX.1-schnell (Ultra-rápido ~2s)</option>
@@ -1536,6 +1558,30 @@ export default function AIVideoCreatorPage({
                                         title="Copia o prompt, abre o Google Flow PRO e captura o MP4 automaticamente ao baixar!"
                                       >
                                         🎬 Flow
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => launchSceneWebAi(ch, sc, 'dreamina')}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-500/50 text-fuchsia-200 text-[10px] font-semibold cursor-pointer"
+                                        title="Copia o prompt, abre o Dreamina (créditos grátis diários) e captura o MP4 automaticamente ao baixar!"
+                                      >
+                                        ✨ Dreamina
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => launchSceneWebAi(ch, sc, 'pixverse')}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-600/25 hover:bg-violet-600/40 border border-violet-500/50 text-violet-200 text-[10px] font-semibold cursor-pointer"
+                                        title="Copia o prompt, abre o PixVerse (créditos grátis diários) e captura o MP4 automaticamente ao baixar!"
+                                      >
+                                        🎥 PixVerse
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => launchSceneWebAi(ch, sc, 'kling')}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-[10px] font-semibold cursor-pointer"
+                                        title="Copia o prompt, abre o Kling AI (créditos grátis diários) e captura o MP4 automaticamente ao baixar!"
+                                      >
+                                        ⚡ Kling
                                       </button>
                                       <button
                                         type="button"

@@ -2023,6 +2023,28 @@ def _join_scenes_with_xfade(
         )
 
 
+def _render_transparent_chapter_badge(badge_text: str, out_png: Path) -> Path:
+    """Cria overlay RGBA transparente 1080x1920 contendo apenas o selo 'PARTE X' fixo e nítido."""
+    overlay = Image.new("RGBA", (OUT_W, OUT_H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    try:
+        font = ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", 40)
+    except Exception:
+        font = ImageFont.load_default()
+    txt = badge_text.upper().strip()
+    tw = draw.textlength(txt, font=font)
+    pad_x, pad_y = 34, 16
+    box_w = int(tw + pad_x * 2)
+    box_h = 68
+    x0 = (OUT_W - box_w) // 2
+    y0 = 110
+    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=34, fill=(10, 10, 14, 190), outline=(168, 85, 247, 230), width=3)
+    draw.text((x0 + pad_x, y0 + pad_y - 2), txt, font=font, fill=(255, 255, 255, 255))
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    overlay.save(out_png, format="PNG")
+    return out_png
+
+
 def _overlay_chapter_badge(image_png: Path, badge_text: str, out_png: Path) -> Path:
     """Desenha selo discreto e elegante (ex.: 'PARTE 1') no topo da imagem sem atrapalhar a cena."""
     im = Image.open(image_png).convert("RGBA")
@@ -2259,7 +2281,8 @@ def render_series_chapter(
             sc["visual_engine"] = eng_used
             sc["has_preview"] = raw_png.exists()
         else:
-            # Motores de IMAGEM IA / Foto 9:16 animada com Ken Burns suave 2x
+            # Motores de IMAGEM IA / Cascata Wan 2.2-LTX + Motor 3D Parallax Local
+            img_eng_for_frame = "auto" if req_eng in ("wan_free_cascade", "colab_gpu", "parallax_3d") else req_eng
             can_reuse_img = (
                 (eng_used == "pro_image_upload" and raw_png.exists())
                 or (
@@ -2276,7 +2299,7 @@ def render_series_chapter(
                 eng_used = eng_used or str(cached_meta.get("actual_engine") or "cache")
             else:
                 if on_progress:
-                    on_progress(pct_base + 22.0 / total_sc, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: gerando imagem 9:16 ({req_eng})...")
+                    on_progress(pct_base + 22.0 / total_sc, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: gerando quadro-chave 9:16 ({img_eng_for_frame})...")
 
                 def _on_rate_wait(wait_s: int, provider_lbl: str, _pb=pct_base, _idx=idx) -> None:
                     if on_progress:
@@ -2289,7 +2312,7 @@ def render_series_chapter(
                     prompt=sc_prompt_raw,
                     character_bible=str(series.get("character_bible") or ""),
                     visual_style=visual_style,
-                    image_engine=req_eng,
+                    image_engine=img_eng_for_frame,
                     out_png=raw_png,
                     chapter_title=str(chapter.get("title") or f"Parte {chapter_number}"),
                     scene_num=idx,
@@ -2310,7 +2333,7 @@ def render_series_chapter(
                         prompt=f"{sc_prompt_raw}, completely different camera angle, wide shot, action moment {idx}",
                         character_bible=str(series.get("character_bible") or ""),
                         visual_style=visual_style,
-                        image_engine=req_eng,
+                        image_engine=img_eng_for_frame,
                         out_png=raw_png,
                         chapter_title=str(chapter.get("title") or f"Parte {chapter_number}"),
                         scene_num=idx + 17,
@@ -2344,27 +2367,85 @@ def render_series_chapter(
             if idx == 1 and raw_png.exists() and eng_used not in ("cinematic_card",):
                 first_scene_ref_png = raw_png
 
+            # Cascata Gratuita de Vídeo Real IA (Colab GPU -> Hugging Face ZeroGPU Wan 2.2 / LTX-Video)
+            cloud_video_done = False
+            if req_eng in ("wan_free_cascade", "colab_gpu") and "cloud_video" not in skip_providers and raw_png.exists():
+                from backend.core.ai_video_motion import try_free_cloud_video_cascade
+
+                vid_raw = assets_dir / f"sc_{idx}_cloud_vid.mp4"
+                scene_seed = (series_seed + int(chapter_number) * 1009 + idx * 97) % 9_999_999
+                if on_progress:
+                    on_progress(
+                        pct_base + 42.0 / total_sc,
+                        f"Cap. {chapter_number} · Cena {idx}/{total_sc}: animando vídeo real IA (Wan 2.2 / LTX Grátis)...",
+                    )
+                ok_cv, actual_cv, err_cv = try_free_cloud_video_cascade(
+                    prompt=full_scene_prompt,
+                    image_path=raw_png,
+                    ai_cfg=ai_cfg,
+                    out_mp4=vid_raw,
+                    duration_sec=min(5.0, scene_vid_dur),
+                    seed=scene_seed,
+                    colab_only=(req_eng == "colab_gpu"),
+                )
+                if ok_cv and vid_raw.exists():
+                    _fit_uploaded_video_scene(vid_raw, scene_vid_dur, sc_mp4, ffmpeg, visual_style=visual_style)
+                    eng_used = actual_cv
+                    cloud_video_done = True
+                else:
+                    skip_providers.add("cloud_video")
+                    warn_msg = (
+                        f"Vídeo Real Nuvem indisponível ({err_cv[:120]}) — usando Motor 3D Parallax + Atmosfera local (ilimitado)!"
+                    )
+                    if warn_msg not in engine_warnings:
+                        engine_warnings.append(warn_msg)
+
+            if not cloud_video_done:
+                # 3. Motor Local 3D Depth Parallax + Atmosfera Cinematográfica por Gênero (ilimitado e rápido!)
+                from backend.core.ai_video_motion import render_3d_parallax_clip
+
+                badge_png: Path | None = None
+                if show_chapter_badge:
+                    badge_lbl = f"PARTE {chapter_number}" if series.get("language", "pt") != "en" else f"PART {chapter_number}"
+                    badge_png = _render_transparent_chapter_badge(badge_lbl, assets_dir / f"ch_{chapter_number}_badge.png")
+
+                if on_progress:
+                    on_progress(
+                        pct_base + 55.0 / total_sc,
+                        f"Cap. {chapter_number} · Cena {idx}/{total_sc}: renderizando câmera 3D Parallax + atmosfera ({sc.get('motion') or 'zoom_in'})...",
+                    )
+                try:
+                    render_3d_parallax_clip(
+                        image_png=raw_png,
+                        duration_sec=scene_vid_dur,
+                        motion=str(sc.get("motion") or "zoom_in"),
+                        out_mp4=sc_mp4,
+                        ffmpeg=ffmpeg,
+                        visual_style=visual_style,
+                        genre=str(series.get("genre") or "novela"),
+                        seed=(series_seed + int(chapter_number) * 101 + idx * 31),
+                        badge_overlay_png=badge_png,
+                    )
+                    if not eng_used.endswith("+3d"):
+                        eng_used = f"{eng_used}+3d"
+                except Exception:
+                    frame_for_vid = raw_png
+                    if show_chapter_badge:
+                        badged = assets_dir / f"sc_{idx}_badged.png"
+                        badge_lbl = f"PARTE {chapter_number}" if series.get("language", "pt") != "en" else f"PART {chapter_number}"
+                        frame_for_vid = _overlay_chapter_badge(raw_png, badge_lbl, badged)
+                    _animate_scene_ken_burns(
+                        image_png=frame_for_vid,
+                        duration_sec=scene_vid_dur,
+                        motion=str(sc.get("motion") or "zoom_in"),
+                        out_mp4=sc_mp4,
+                        ffmpeg=ffmpeg,
+                        visual_style=visual_style,
+                    )
+
             used_engines.add(eng_used)
             sc["visual_engine"] = eng_used
             sc["has_preview"] = raw_png.exists()
-
-            frame_for_vid = raw_png
-            if show_chapter_badge:
-                badged = assets_dir / f"sc_{idx}_badged.png"
-                badge_lbl = f"PARTE {chapter_number}" if series.get("language", "pt") != "en" else f"PART {chapter_number}"
-                frame_for_vid = _overlay_chapter_badge(raw_png, badge_lbl, badged)
-
-            # 3. Anima cena com movimento de câmera cinematográfico 30fps (supersampled!)
-            if on_progress:
-                on_progress(pct_base + 55.0 / total_sc, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: animando câmera 9:16 ({sc.get('motion') or 'zoom_in'})...")
-            _animate_scene_ken_burns(
-                image_png=frame_for_vid,
-                duration_sec=scene_vid_dur,
-                motion=str(sc.get("motion") or "zoom_in"),
-                out_mp4=sc_mp4,
-                ffmpeg=ffmpeg,
-                visual_style=visual_style,
-            )
         scene_videos.append(sc_mp4)
         cum_offset += scene_dur
 
