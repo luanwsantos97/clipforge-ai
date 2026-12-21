@@ -11,10 +11,10 @@ from typing import Callable
 from backend.core.config import find_ffmpeg
 
 ENCODERS: tuple[tuple[str, str, list[str]], ...] = (
-    ("NVIDIA NVENC", "h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20"]),
-    ("AMD AMF", "h264_amf", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20"]),
-    ("Intel QuickSync", "h264_qsv", ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "20"]),
-    ("CPU libx264", "libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22"]),
+    ("NVIDIA NVENC", "h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "22", "-maxrate", "10M", "-bufsize", "16M"]),
+    ("AMD AMF", "h264_amf", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", "7M", "-maxrate", "10M", "-bufsize", "16M"]),
+    ("Intel QuickSync", "h264_qsv", ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "22", "-maxrate", "10M", "-bufsize", "16M"]),
+    ("CPU libx264", "libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-maxrate", "10M", "-bufsize", "16M"]),
 )
 
 LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"

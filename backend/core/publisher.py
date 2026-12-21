@@ -617,6 +617,49 @@ def _resolve_instagram_business_id(
     )
 
 
+def _transcode_instagram_safe_mp4(src_mp4: Path, out_mp4: Path) -> Path:
+    """Recodifica para H.264 Main 30fps <= 8 Mbps + AAC 48kHz + faststart (100% compatível com Instagram Reels API)."""
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        return src_mp4
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src_mp4),
+        "-c:v", "libx264", "-preset", "veryfast",
+        "-profile:v", "main", "-level", "4.1",
+        "-pix_fmt", "yuv420p",
+        "-crf", "23", "-maxrate", "8M", "-bufsize", "12M",
+        "-r", "30",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+        "-map_metadata", "-1",
+        "-movflags", "+faststart",
+        str(out_mp4),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 20_000:
+        return out_mp4
+    return src_mp4
+
+
+def _needs_instagram_optimize(video_path: Path) -> bool:
+    """Verifica se o MP4 excede limites seguros do Instagram Reels (> 40 MB ou > 12 Mbps)."""
+    try:
+        size = video_path.stat().st_size
+        if size > 40 * 1024 * 1024:
+            return True
+        from backend.core.media_intake import probe_video
+
+        info = probe_video(video_path)
+        dur = max(1.0, float(info.get("duration") or 1.0))
+        bitrate_mbps = (size * 8.0) / dur / 1_000_000.0
+        if bitrate_mbps > 12.0 or str(info.get("codec") or "").lower() != "h264" or not info.get("has_audio", True):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _publish_instagram_reel(
     video_path: Path,
     caption: str,
@@ -627,85 +670,111 @@ def _publish_instagram_reel(
     audio_name: str | None = None,
 ) -> str:
     base = f"https://graph.facebook.com/{GRAPH_VERSION}"
-    init_data_payload: dict[str, Any] = {
-        "media_type": "REELS",
-        "upload_type": "resumable",
-        "caption": caption,
-        "access_token": access_token,
-    }
-    if cover_url and str(cover_url).strip().startswith(("http://", "https://")):
-        init_data_payload["cover_url"] = str(cover_url).strip()
-    elif thumb_offset is not None:
-        init_data_payload["thumb_offset"] = str(max(0, int(thumb_offset)))
-    if audio_name and str(audio_name).strip():
-        init_data_payload["audio_name"] = str(audio_name).strip()[:60]
+    tmp_ig_safe: Path | None = None
+    upload_path = video_path
+    if _needs_instagram_optimize(video_path):
+        cand_out = CACHE_DIR / "publish_clean" / f"ig_opt_{uuid.uuid4().hex[:8]}.mp4"
+        opt_path = _transcode_instagram_safe_mp4(video_path, cand_out)
+        if opt_path != video_path:
+            tmp_ig_safe = opt_path
+            upload_path = opt_path
 
-    init_resp = httpx.post(
-        f"{base}/{ig_user_id}/media",
-        data=init_data_payload,
-        timeout=30.0,
-    )
-    # Fallback seguro: se a Meta rejeitar especificamente audio_name ou cover_url, tenta novamente sem o campo rejeitado
-    if init_resp.status_code >= 400 and (
-        "audio_name" in init_data_payload or "cover_url" in init_data_payload
-    ):
-        err_low = init_resp.text.lower()
-        retry_payload = dict(init_data_payload)
-        retried = False
-        if "audio_name" in retry_payload and ("audio" in err_low or "audio_name" in err_low):
-            retry_payload.pop("audio_name", None)
-            retried = True
-        if "cover_url" in retry_payload and ("cover" in err_low or "image" in err_low or "url" in err_low):
-            retry_payload.pop("cover_url", None)
-            retried = True
-        if retried:
-            init_resp = httpx.post(f"{base}/{ig_user_id}/media", data=retry_payload, timeout=30.0)
+    def _init_and_upload(cur_path: Path) -> tuple[str, httpx.Response]:
+        init_data_payload: dict[str, Any] = {
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": caption,
+            "access_token": access_token,
+        }
+        if cover_url and str(cover_url).strip().startswith(("http://", "https://")):
+            init_data_payload["cover_url"] = str(cover_url).strip()
+        elif thumb_offset is not None:
+            init_data_payload["thumb_offset"] = str(max(0, int(thumb_offset)))
+        if audio_name and str(audio_name).strip():
+            init_data_payload["audio_name"] = str(audio_name).strip()[:60]
 
-    if init_resp.status_code >= 400:
-        raise RuntimeError(f"Instagram init falhou ({init_resp.status_code}): {init_resp.text[:300]}")
-    init_data = init_resp.json()
-    container_id = init_data.get("id")
-    upload_uri = init_data.get("uri")
-    if not container_id or not upload_uri:
-        raise RuntimeError(f"Resposta inesperada ao iniciar upload no Instagram: {init_data}")
-
-    video_bytes = video_path.read_bytes()
-    up_resp = httpx.post(
-        upload_uri,
-        headers={
-            "Authorization": f"OAuth {access_token}",
-            "offset": "0",
-            "file_size": str(len(video_bytes)),
-            "Content-Type": "application/octet-stream",
-        },
-        content=video_bytes,
-        timeout=300.0,
-    )
-    if up_resp.status_code >= 400:
-        raise RuntimeError(f"Upload do MP4 no Instagram falhou ({up_resp.status_code}): {up_resp.text[:300]}")
-
-    for _ in range(30):
-        st = httpx.get(
-            f"{base}/{container_id}",
-            params={"fields": "status_code,status", "access_token": access_token},
-            timeout=20.0,
+        init_resp = httpx.post(
+            f"{base}/{ig_user_id}/media",
+            data=init_data_payload,
+            timeout=30.0,
         )
-        if st.status_code == 200:
-            code = st.json().get("status_code")
-            if code == "FINISHED":
-                break
-            if code in {"ERROR", "EXPIRED"}:
-                raise RuntimeError(f"Instagram rejeitou processamento do vídeo: {st.json()}")
-        time.sleep(3)
+        # Fallback seguro: se a Meta rejeitar especificamente audio_name ou cover_url, tenta novamente sem o campo rejeitado
+        if init_resp.status_code >= 400 and (
+            "audio_name" in init_data_payload or "cover_url" in init_data_payload
+        ):
+            err_low = init_resp.text.lower()
+            retry_payload = dict(init_data_payload)
+            retried = False
+            if "audio_name" in retry_payload and ("audio" in err_low or "audio_name" in err_low):
+                retry_payload.pop("audio_name", None)
+                retried = True
+            if "cover_url" in retry_payload and ("cover" in err_low or "image" in err_low or "url" in err_low):
+                retry_payload.pop("cover_url", None)
+                retried = True
+            if retried:
+                init_resp = httpx.post(f"{base}/{ig_user_id}/media", data=retry_payload, timeout=30.0)
 
-    pub_resp = httpx.post(
-        f"{base}/{ig_user_id}/media_publish",
-        data={"creation_id": container_id, "access_token": access_token},
-        timeout=30.0,
-    )
-    if pub_resp.status_code >= 400:
-        raise RuntimeError(f"Publicação no Instagram falhou ({pub_resp.status_code}): {pub_resp.text[:300]}")
-    return str(pub_resp.json().get("id", container_id))
+        if init_resp.status_code >= 400:
+            raise RuntimeError(f"Instagram init falhou ({init_resp.status_code}): {init_resp.text[:300]}")
+        init_data = init_resp.json()
+        cid = init_data.get("id")
+        u_uri = init_data.get("uri")
+        if not cid or not u_uri:
+            raise RuntimeError(f"Resposta inesperada ao iniciar upload no Instagram: {init_data}")
+
+        video_bytes = cur_path.read_bytes()
+        u_resp = httpx.post(
+            u_uri,
+            headers={
+                "Authorization": f"OAuth {access_token}",
+                "offset": "0",
+                "file_size": str(len(video_bytes)),
+                "Content-Type": "application/octet-stream",
+            },
+            content=video_bytes,
+            timeout=300.0,
+        )
+        return str(cid), u_resp
+
+    try:
+        container_id, up_resp = _init_and_upload(upload_path)
+        # Retentativa automática com recodificação limpa libx264 se rupload rejeitar o bitstream (ProcessingFailedError)
+        if up_resp.status_code >= 400 and tmp_ig_safe is None:
+            cand_out = CACHE_DIR / "publish_clean" / f"ig_retry_{uuid.uuid4().hex[:8]}.mp4"
+            opt_path = _transcode_instagram_safe_mp4(video_path, cand_out)
+            if opt_path != video_path:
+                tmp_ig_safe = opt_path
+                time.sleep(2)
+                container_id, up_resp = _init_and_upload(opt_path)
+
+        if up_resp.status_code >= 400:
+            raise RuntimeError(f"Upload do MP4 no Instagram falhou ({up_resp.status_code}): {up_resp.text[:300]}")
+
+        for _ in range(30):
+            st = httpx.get(
+                f"{base}/{container_id}",
+                params={"fields": "status_code,status", "access_token": access_token},
+                timeout=20.0,
+            )
+            if st.status_code == 200:
+                code = st.json().get("status_code")
+                if code == "FINISHED":
+                    break
+                if code in {"ERROR", "EXPIRED"}:
+                    raise RuntimeError(f"Instagram rejeitou processamento do vídeo: {st.json()}")
+            time.sleep(3)
+
+        pub_resp = httpx.post(
+            f"{base}/{ig_user_id}/media_publish",
+            data={"creation_id": container_id, "access_token": access_token},
+            timeout=30.0,
+        )
+        if pub_resp.status_code >= 400:
+            raise RuntimeError(f"Publicação no Instagram falhou ({pub_resp.status_code}): {pub_resp.text[:300]}")
+        return str(pub_resp.json().get("id", container_id))
+    finally:
+        if tmp_ig_safe and tmp_ig_safe.exists():
+            tmp_ig_safe.unlink(missing_ok=True)
 
 
 def _resolve_facebook_page_token(fb_page_id: str, access_token: str) -> tuple[str, bool]:
