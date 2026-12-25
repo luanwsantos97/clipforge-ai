@@ -17,6 +17,11 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 
 from backend.core.config import BRAND_DIR, DEFAULT_BASE_FOREIGN_CAPTION, DEFAULT_THEMES_PT
+from backend.core.emoji_text import (
+    draw_text_with_emoji,
+    measure_text_with_emoji,
+    wrap_text_with_emoji,
+)
 from backend.core.llm_providers import generate_json
 
 OUT_W = 1080
@@ -765,7 +770,7 @@ def render_page_template_canvas(
     if isinstance(header_text, dict):
         header_text = str(header_text.get("headline") or header_text.get("text") or "")
     cleaned_body = str(header_text or "").strip()
-    body_lines = _wrap_text_by_width(draw, cleaned_body, font_body, max_text_w)[:4] if cleaned_body else []
+    body_lines = wrap_text_with_emoji(draw, cleaned_body, font_body, max_text_w)[:4] if cleaned_body else []
     body_height = sum((int(line_step * 0.52) if ln == "" else line_step) for ln in body_lines) if body_lines else 0
 
     gap_after_profile = 30 if body_lines else 26
@@ -797,8 +802,8 @@ def render_page_template_canvas(
     slack = max(0, safe_h - total_block_h)
     start_y = safe_top + int(slack * 0.28)
 
-    # 1. Cabeçalho do perfil
-    name_w = draw.textlength(name, font=font_name)
+    # 1. Cabeçalho do perfil (suporta emojis coloridos também no nome da página!)
+    name_w = measure_text_with_emoji(draw, name, font_name)
     handle_w = draw.textlength(handle, font=font_handle)
     badge_extra = 44 if verified else 0
     header_content_w = avatar_size + 24 + max(name_w + badge_extra, handle_w)
@@ -833,11 +838,10 @@ def render_page_template_canvas(
 
     text_x = avatar_x + avatar_size + 24
     name_y = avatar_y + 12
-    draw.text((text_x, name_y), name, font=font_name, fill=text_hex)
+    drawn_name_w = draw_text_with_emoji(img, draw, (text_x, name_y), name, font_name, text_hex)
 
     if verified:
-        bbox = draw.textbbox((text_x, name_y), name, font=font_name)
-        bx = bbox[2] + 14
+        bx = int(text_x + drawn_name_w) + 14
         by = name_y + 9
         r = 16
         draw.ellipse((bx, by, bx + r * 2, by + r * 2), fill="#1D9BF0")
@@ -845,18 +849,18 @@ def render_page_template_canvas(
 
     draw.text((text_x, name_y + 54), handle, font=font_handle, fill=handle_hex)
 
-    # 2. Texto apelativo do Card (nítido, alto contraste e ótima legibilidade)
+    # 2. Texto apelativo do Card (com emojis coloridos reais, alto contraste e ótima legibilidade!)
     cursor_y = avatar_y + avatar_size + gap_after_profile
     for line in body_lines:
         if line == "":
             cursor_y += int(line_step * 0.52)
             continue
         if text_align == "center":
-            lw = draw.textlength(line, font=font_body)
+            lw = measure_text_with_emoji(draw, line, font_body)
             lx = int((OUT_W - lw) // 2)
         else:
             lx = 54
-        draw.text((lx, cursor_y), line, font=font_body, fill=text_hex)
+        draw_text_with_emoji(img, draw, (lx, cursor_y), line, font_body, text_hex)
         cursor_y += line_step
 
     video_y = int(cursor_y + gap_after_text)
@@ -876,112 +880,120 @@ def render_page_template_canvas(
 # ---------------------------------------------------------------------------
 
 VIRAL_HEADLINE_BANK: dict[str, list[str]] = {
+    "memes": [
+        "mano eu to passano mal kkkkk 😂😂😂",
+        "o final me quebro mt vei 😭😭😭",
+        "eu num tenho maturidade pra isso nao 💀😂",
+        "quem riu ja tem vaga garantida la embaixo 🤡🔥",
+        "ta explicado pq eu n cresço na vida kkkk 😂",
+        "vei olha a cara dele no final kkkkk 🤣👀",
+        "mds q vergonha alheia do krl 😭💀",
+        "isso me representa 100% nao da kkk 😂🔥",
+        "eu tentano ser normal na segunda feira 🤡😂",
+        "q q acabo de acontecer aqui mano?? 😳😂",
+        "marca o amigo q faria issu sem pensar 😂👇",
+        "num guento mais rir disso vei kkkk 😭🤣",
+        "a calma do brasileiro tem q ser estudada 😂🇧🇷",
+        "se vc n rir no final vc morreu por dentro 💀😂",
+        "confia q vai dar bom sim kkkkk 🤡🔥",
+        "eu fingino q ta tudo bem 😭😂",
+        "o cara simplesmente ligou o fodase kkkkk 😂🔥",
+        "na minha cabeça ia dar mt certo 🤡💀",
+    ],
     "viagens": [
-        "Imagine acordar com essa vista amanhã... Com quem você viria pra cá?",
-        "A prova de que o paraíso existe na Terra — marque quem iria com você!",
-        "Se você pudesse se teletransportar agora, ficaria 7 dias nesse paraíso?",
-        "Água tão cristalina que nem parece real... Você teria coragem de mergulhar?",
-        "Comenta SIM se você trocaria sua rotina de hoje por esse lugar agora!",
-        "Largue tudo por 10 segundos e sinta a paz dessa paisagem surreal...",
-        "O destino dos sonhos que 99% das pessoas ainda não conhecem — salve essa vista!",
-        "Duvido você olhar essa paisagem e não querer fazer as malas hoje mesmo!",
-        "Se ganhasse duas passagens pra esse paraíso agora, quem você chamaria?",
-        "De 0 a 10, que nota você dá pra esse lugar que parece outro planeta?",
-        "A última pessoa que te mandou mensagem te deve uma viagem pra cá!",
-        "Feche os olhos por 1 segundo e imagine o som dessas águas... Surreal!",
-        "Não existe estresse que resista a 5 minutos nesse paraíso — concorda?",
-        "Salve esse vídeo para lembrar onde você merece tirar suas próximas férias!",
+        "eu acordano ai amanha nem volto mais 😍🌊",
+        "mano isso nem parece real vei 😱🏝️",
+        "com quem vc ia pra ca sem pensar?? 👀✈️",
+        "olha essa agua ta maluco 😍🔥",
+        "meu deus me leva pra esse lugar logo 😭🌴",
+        "larga tudo e vem ver issu aq 😍🌊",
+        "vc teria coragem de pula nessa agua?? 😳💧",
+        "nota de 0 a 10 pra esse paraiso ai 👇✨",
+        "a ultima pessoa q te mando msg te deve essa viagem 😂✈️",
+        "imagina acorda com essa vista... slc 😍🌅",
     ],
     "receitas": [
-        "Fiz essa receita aqui em casa e não sobrou nem farelo — salve agora!",
-        "Com apenas poucos ingredientes você faz essa maravilha em minutos!",
-        "Duvido você assistir até o final sem ficar com água na boca...",
-        "O segredo que ninguém te conta pra deixar essa receita perfeita!",
-        "Marque nos comentários quem vai fazer essa delícia pra você hoje!",
-        "Depois que aprendi esse truque, nunca mais fiz do jeito antigo!",
-    ],
-    "memes": [
-        "Se você não rir com o final desse vídeo, você já morreu por dentro!",
-        "Quando tudo parecia tranquilo... até chegar o último segundo!",
-        "Marque aquele amigo que faria exatamente isso sem pensar duas vezes!",
-        "Eu tentando manter a calma no meio da semana — o final me quebrou!",
-        "Não é possível que só eu achei isso genial... Assista até o fim!",
-        "A definição perfeita de 'deu tudo errado mas deu certo'!",
+        "fiz issu em casa e acabo em 5 min 🤤🔥",
+        "olha o ponto disso mano da agua na boca 😭🍰",
+        "salva logo antes q vc esqueça dessa receita 👀👇",
+        "marca quem vai faze isso pra vc hj 🤤😂",
+        "pq eu n aprendi esse truque antes vei?? 🤯🍳",
+        "isso aqui fica bom demais ta doido 🤤🔥",
+        "nem sobro farelo aqui em casa kkkk 😋🔥",
     ],
     "curiosidades": [
-        "99% das pessoas passam a vida inteira sem saber disso — veja até o final!",
-        "Parece impossível, mas é 100% real... Você já conhecia esse detalhe?",
-        "O que acontece no final desse vídeo vai mudar a forma como você vê o mundo!",
-        "Pouca gente percebe isso de primeira — olhe com muita atenção!",
-        "Fato surreal que quase ninguém explica direito... O que você achou?",
+        "99% das pessoas n sabiam disso vei 🤯👀",
+        "olha o final pq eu fiquei em choque 😱🔥",
+        "parece mentira mas eh real mano 😳👇",
+        "q bruxaria eh essa aqui vei?? 🤯😂",
+        "vc percebeu o detalhe no final?? 👀😱",
+        "como q eu vivi ate hj sem saber disso 🤯",
     ],
     "nostalgia": [
-        "Só quem viveu os anos 80, 90 e 2000 vai sentir o coração apertar agora...",
-        "A época em que a gente era feliz de verdade e nem sabia! Você lembra?",
-        "Se você reconhece isso de primeira, já pode preparar o café da saudade!",
-        "Quem viveu isso sabe: nada hoje substitui a magia daquela época!",
-        "Comenta aqui embaixo em que ano você viveu essa lembrança inesquecível!",
+        "so quem viveu sabe a saudade q da 😭📼",
+        "epoca boa q nois era feliz e n sabia ❤️🥹",
+        "se vc lembra disso ja ta ficano veio kkk 😂📺",
+        "quem ai ja fez issu na infancia?? 👇🥹",
+        "volta logo anos 90 pelo amor de deus 😭✨",
     ],
     "motivacional": [
-        "Escute isso até o final — pode ser exatamente o sinal que você precisava hoje!",
-        "Guarde essa lição pra vida inteira: quem não desiste sempre chega lá!",
-        "O dia em que você entender isso, sua vida nunca mais será a mesma!",
-        "Poucas pessoas têm coragem de ouvir essa verdade... Concorda?",
+        "escuta issu ate o final pq eh vdd demais 🔥💯",
+        "o dia q vc entender isso tua vida muda 👊✨",
+        "pouca gente aguenta ouvir essa vdd ai 👀🔥",
+        "guarda isso pq um dia vc vai precisa 💭❤️",
     ],
     "religiao": [
-        "Não passe esse vídeo sem receber essa mensagem no seu coração hoje...",
-        "Se esse vídeo chegou até você agora, não foi por acaso — digite AMÉM!",
-        "Uma palavra curta que pode trazer paz imediata pro seu dia inteiro!",
+        "nao pula esse video nao, recebe essa paz 🙏✨",
+        "se chego em vc n foi por acaso... amem 🙏❤️",
+        "uma palavra curta q muda seu dia hj 🙌✨",
+        "quem cre digita AMEM aqui embaixo 🙏🔥",
     ],
     "tecnologia": [
-        "Esse truque escondido economiza horas e quase ninguém conhece!",
-        "A tecnologia acabou de chegar num nível assustador — o que você acha?",
-        "Salve esse vídeo antes que você esqueça dessa dica absurda!",
+        "esse truque escondido salva mt tempo 🤯📱",
+        "a tecnologia passo dos limites vei 😱🔥",
+        "salva antes q vc esqueça dessa dica 👀💡",
     ],
     "filmes": [
-        "Uma das cenas mais arrepiantes da história do cinema — sabe qual é o filme?",
-        "Pouca gente reparou nesse detalhe genial nessa cena! Você percebeu?",
-        "Se você já assistiu esse filme, comenta a nota de 0 a 10 aqui embaixo!",
+        "essa cena arrepia ate hj... sabe o filme?? 🎬🔥",
+        "pouca gente reparo nesse detalhe genial 👀🎥",
+        "quem ja assistiu da nota de 0 a 10 ai 👇🍿",
     ],
     "series": [
-        "Essa cena deixou todo mundo sem palavras — você lembra dessa série?",
-        "O momento exato em que essa série virou obra-prima! Concorda?",
+        "essa cena deixo todo mundo sem palavras 😱📺",
+        "quem lembra dessa serie ai?? mt boa 🔥👇",
     ],
     "anime": [
-        "A cena que arrepiou todos os fãs de anime — qual sua nota pra esse momento?",
-        "Quando o protagonista finalmente mostra seu verdadeiro poder...",
+        "essa cena arrepia dms... qual sua nota?? 🔥⚡",
+        "quando o protagonista finalmente se irrita 💀🔥",
     ],
     "gaming": [
-        "A jogada mais absurda que você vai ver hoje — 1 em 1 milhão!",
-        "Duvido você conseguir repetir essa jogada sem suar frio!",
+        "q jogada absurda foi essa mano?? 🤯🎮",
+        "nunca mais ele acerta outra dessa kkkkk 😂🔥",
+    ],
+    "futebol": [
+        "q lance absurdo foi esse mano?? 😱⚽🔥",
+        "o cara humilho sem do nenhuma kkkkk 😂⚽",
+        "nunca mais ele faz um gol desse na vida 🤯🔥",
+        "olha a reacao da torcida no final kkkk 😂🏟️",
     ],
     "geral": [
-        "Você precisa assistir isso até o final — o último segundo surpreende!",
-        "Parece mentira, mas aconteceu de verdade... Qual sua reação?",
-        "De 0 a 10, que nota você dá pro que acabou de ver aqui?",
-        "Marque alguém que precisa ver isso hoje mesmo!",
-        "Salve esse vídeo agora porque você vai querer rever depois!",
+        "mano espera o final pq n da kkkkk 😂🔥",
+        "olha issu aqui vei eu to sem acreditar 😳👀",
+        "q q acabo de acontecer no final?? 😱👇",
+        "marca alguem q precisa ver issu hj 😂🔥",
+        "eu n tava preparado pro final nao 😭💀",
+        "nota de 0 a 10 pra isso aqui mano 👇🔥",
+        "vei nao eh possivel um negocio desse 😂🤡",
+        "to rindo mas com respeito kkkkk 😭😂",
     ],
 }
 
-_EMOJI_STRIP_RE = re.compile(
-    "["
-    "\U0001F300-\U0001FAFF"
-    "\U00002700-\U000027BF"
-    "\U0001F1E0-\U0001F1FF"
-    "\u2600-\u26FF"
-    "\uFE0F"
-    "]+",
-    flags=re.UNICODE,
-)
-
 
 def _clean_card_headline(text: str) -> str:
-    """Limpa aspas extras e emojis coloridos (que viram quadrados na fonte do Pillow no Windows)."""
-    s = _EMOJI_STRIP_RE.sub("", str(text or ""))
-    s = re.sub(r"\s+", " ", s).strip().strip('"').strip("'").strip()
-    if len(s) > 125:
-        s = s[:122].rsplit(" ", 1)[0].rstrip(",;:-") + "..."
+    """Limpa aspas extras mantendo emojis coloridos e deixando o texto curto e direto pro Card."""
+    s = re.sub(r"\s+", " ", str(text or "")).strip().strip('"').strip("'").strip()
+    if len(s) > 78:
+        s = s[:75].rsplit(" ", 1)[0].rstrip(",;:-") + "..."
     return s
 
 
@@ -994,11 +1006,15 @@ def generate_viral_card_headline(
     exclude_recent: list[str] | None = None,
     llm_fn: Callable[[str, str, dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
-    """Gera texto curto, apelativo e de altíssimo engajamento (curiosidade, emoção ou pergunta
-    para comentários/salvamentos) para o topo do Card 9:16."""
+    """Gera texto CURTO, BEM INFORMAL (estilo meme/página real de internet brasileira, com gírias,
+    abreviações, pequenos erros propositais e emojis coloridos) para o topo do Card 9:16."""
     norm_niche = (niche or "geral").strip().lower()
     if norm_niche in ("nostalgia_retro", "retro"):
         norm_niche = "nostalgia"
+    elif norm_niche in ("humor", "comedia", "comédia", "meme", "zoeira"):
+        norm_niche = "memes"
+    elif norm_niche in ("esportes", "futebol", "sports"):
+        norm_niche = "futebol"
     if norm_niche not in VIRAL_HEADLINE_BANK:
         norm_niche = "geral"
 
@@ -1007,37 +1023,41 @@ def generate_viral_card_headline(
     call_llm = llm_fn or (generate_json if ai_dict else None)
 
     niche_hint_map = {
-        "viagens": "paisagens paradisíacas, praias cristalinas, viagens dos sonhos, vontade de estar lá, marcar alguém nos comentários",
-        "receitas": "receitas irresistíveis, dar água na boca, pedir para salvar e marcar quem vai fazer",
-        "memes": "humor afiado, identificação imediata, fazer rir e marcar amigos",
-        "curiosidades": "choque de curiosidade, segredo surpreendente, retenção até o final",
-        "nostalgia": "saudade forte dos anos 80/90/2000 no Brasil, memória afetiva, comentar a época",
-        "motivacional": "impacto emocional, virada de chave, reflexão poderosa para compartilhar",
-        "religiao": "fé, paz, esperança, conforto no coração e resposta nos comentários",
-        "tecnologia": "truque incrível, inovação surpreendente, salvar o vídeo",
-        "geral": "alto engajamento, curiosidade irresistível, pergunta que gera comentários",
+        "viagens": "paisagens surreais, vontade absurda de ir, marcar quem levaria, tom bem espontâneo",
+        "receitas": "dar água na boca, pedir pra salvar, marcar quem vai fazer",
+        "memes": "humor caótico de internet BR, zoeira real, identificação imediata, gírias e risada",
+        "curiosidades": "choque genuíno, curiosidade curta, olhar até o final",
+        "nostalgia": "saudade forte dos anos 80/90/2000 no Brasil, tom íntimo e popular",
+        "motivacional": "papo reto, tapa na cara do bem, reflexão curta e forte",
+        "religiao": "fé simples e próxima do coração, acolhedor, sem formalidade robótica",
+        "tecnologia": "dica absurda, cara de choque, salvar antes de esquecer",
+        "futebol": "zoeira de arquibancada, lance absurdo, reação exagerada",
+        "geral": "reação espontânea, humor ou choque rápido, bait leve que gera comentários",
     }
     niche_focus = niche_hint_map.get(norm_niche, niche_hint_map["geral"])
 
     lang_label = {
-        "pt": "Português do Brasil natural e popular",
-        "en": "Natural engaging English",
-        "es": "Español natural y atractivo",
-    }.get((language or "pt").lower(), "Português do Brasil natural e popular")
+        "pt": "Português do Brasil SUPER informal de internet/meme",
+        "en": "Super casual viral internet slang English",
+        "es": "Español súper informal viral de internet",
+    }.get((language or "pt").lower(), "Português do Brasil SUPER informal de internet/meme")
 
     variants: list[str] = []
     used_source = "curated_bank"
 
     if call_llm is not None:
         system_prompt = (
-            f"Você é um copywriter viral especialista em Reels, TikTok e Facebook ({lang_label}). "
-            "Sua missão é criar manchetes CURTAS e IRRESISTÍVEIS para o topo de um card de vídeo 9:16 "
-            "que façam a pessoa PARAR O SCROLL, assistir até o final, comentar, salvar ou marcar alguém. "
+            f"Você escreve legendas curtas pro topo de vídeos virais no Reels/TikTok ({lang_label}), "
+            "como uma página popular brasileira de verdade (tipo Pica Pau Sincero, páginas de humor/cortes). "
             "REGRAS OBRIGATÓRIAS:\n"
-            "1. Cada frase deve ter entre 7 e 16 palavras (máximo 95 caracteres — 1 a 2 linhas limpas).\n"
-            "2. NÃO use emojis (a fonte do vídeo não exibe emojis coloridos). Use pontuação forte (?, !, ..., —).\n"
-            "3. Seja apelativo, humano, direto e provocativo (ex: 'Imagine acordar com essa vista amanhã... Com quem você viria pra cá?').\n"
-            "4. Responda EXCLUSIVAMENTE em JSON válido: {\"headlines\": [\"frase 1\", \"frase 2\", \"frase 3\"]}."
+            "1. BEM CURTO: de 4 a 10 palavras (máximo 55 caracteres — leitura instantânea!).\n"
+            "2. ZERO FORMALIDADE: PROIBIDO soar como redator corporativo ou padrão ('Impossível assistir isso apenas uma vez', 'Você não vai acreditar').\n"
+            "3. ESCREVA COMO PESSOA REAL NA INTERNET: use gírias, abreviações naturais ('vc', 'pq', 'ta', 'mt', 'nao', 'eh', 'nois', 'mano', 'vei', 'kkkk', 'mds', 'n da', 'slc') "
+            "e PODE colocar pequenos erros ortográficos propositais sutis ('issu', 'passano', 'faze', 'quebro', 'acabo', 'num guento') porque isso parece 100% humano e faz a galera comentar!\n"
+            "4. USE 1 a 3 EMOJIS EXPRESSIVOS combinando com o clima (😂😂😂, 😭😭, 💀, 🤡, 🔥, 👀, 😱, 🤣, 🤤, 🙏).\n"
+            "5. Varie bem o estilo entre as 3 opções. Exemplos do tom certo: "
+            "'mano eu to passano mal kkkkk 😂😂😂', 'o final me quebro mt vei 😭💀', 'eu num tenho maturidade pra isso nao 🤡😂'.\n"
+            '6. Responda EXCLUSIVAMENTE em JSON válido: {"headlines": ["frase 1", "frase 2", "frase 3"]}.'
         )
         avoid_txt = ""
         if recent_set:
@@ -1047,7 +1067,7 @@ def generate_viral_card_headline(
             f"Nicho: {norm_niche} ({niche_focus})\n"
             f"Título/Contexto do vídeo: {(source_title or 'Vídeo viral do nicho')[:180]}\n"
             f"Trecho/detalhes extras: {(transcript_hint or '')[:260]}{avoid_txt}\n\n"
-            "Crie 3 opções diferentes de texto apelativo de alto engajamento para o topo do card:"
+            "Crie 3 frases BEM CURTAS, bem informais (com gírias/erros propositais leves) e com emojis para o topo do card:"
         )
         try:
             res = call_llm(user_prompt, system_prompt, ai_dict)
@@ -1056,7 +1076,7 @@ def generate_viral_card_headline(
                 raw_list = res.get("headlines") or ([res.get("headline")] if res.get("headline") else [])
             for h in raw_list:
                 cleaned = _clean_card_headline(str(h))
-                if len(cleaned) >= 12 and cleaned.lower() not in recent_set:
+                if len(cleaned) >= 8 and cleaned.lower() not in recent_set:
                     variants.append(cleaned)
             if variants:
                 used_source = "ai"
@@ -1120,17 +1140,15 @@ def _apply_reel_cover_text_overlay(image_path: Path, overlay_text: str, page_han
     draw = ImageDraw.Draw(im)
 
     font_title = _load_font(78, bold=True)
-    lines = _wrap_text_by_width(draw, text.upper(), font_title, OUT_W - 140)[:4]
+    lines = wrap_text_with_emoji(draw, text.upper(), font_title, OUT_W - 140)[:4]
     step = 94
     total_h = len(lines) * step
     cur_y = int((OUT_H - total_h) // 2) - 18
 
     for ln in lines:
-        lw = draw.textlength(ln, font=font_title)
+        lw = measure_text_with_emoji(draw, ln, font_title)
         lx = int((OUT_W - lw) // 2)
-        # Sombra dura para contraste máximo
-        draw.text((lx + 4, cur_y + 5), ln, font=font_title, fill=(0, 0, 0, 220))
-        draw.text((lx, cur_y), ln, font=font_title, fill=(255, 255, 255, 255))
+        draw_text_with_emoji(im, draw, (lx, cur_y), ln, font_title, (255, 255, 255, 255))
         cur_y += step
 
     if (page_handle or "").strip():
