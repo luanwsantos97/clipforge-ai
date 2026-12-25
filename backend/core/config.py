@@ -160,6 +160,22 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "tiktok_tag_last_checked": {},
         "cookies_browser": "",
     },
+    "safety": {
+        "enabled": True,
+        "warmup_mode": False,
+        "human_jitter_enabled": True,
+        "jitter_max_minutes": 17,
+        "quiet_hours_enabled": True,
+        "quiet_start_hour": 23,
+        "quiet_end_hour": 7,
+        "max_posts_per_day": 5,
+        "min_interval_minutes": 90,
+        "block_cross_page_duplicate": True,
+        "download_cooldown_enabled": True,
+        "download_cooldown_min_sec": 6,
+        "download_cooldown_max_sec": 15,
+        "download_rate_limit_mbps": 0,
+    },
 }
 
 _settings_lock = threading.Lock()

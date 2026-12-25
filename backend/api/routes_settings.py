@@ -50,7 +50,7 @@ def get_all_settings() -> dict[str, Any]:
 
 @router.put("/settings/{section}")
 def patch_settings_section(section: str, body: dict[str, Any]) -> dict[str, Any]:
-    if section not in {"ai", "transcription", "studio", "brand", "viral", "radar"}:
+    if section not in {"ai", "transcription", "studio", "brand", "viral", "radar", "safety"}:
         raise HTTPException(status_code=400, detail=f"Seção inválida: {section}")
     updated = update_section(section, body)
     return {section: updated[section]}

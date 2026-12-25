@@ -187,6 +187,9 @@ def download_video_to_library(
         },
     }
     apply_ytdlp_auth_options(ydl_opts)
+    from backend.core.safety import apply_ytdlp_safety_options
+
+    apply_ytdlp_safety_options(ydl_opts)
 
     extracted_title = ""
     extracted_uploader = ""
@@ -473,6 +476,9 @@ class DownloadQueueManager:
         return self.get_status()
 
     def _worker_loop(self) -> None:
+        from backend.core.safety import wait_download_cooldown
+
+        burst_count = 0
         while True:
             next_item: dict[str, Any] | None = None
             with self._lock:
@@ -488,6 +494,7 @@ class DownloadQueueManager:
                     return
 
             tid = next_item["task_id"]
+            burst_count += 1
 
             def _prog(pct: int, msg: str, _tid: str = tid) -> None:
                 with self._lock:
@@ -496,6 +503,14 @@ class DownloadQueueManager:
                             x["percent"] = pct
                             x["message"] = msg
                             break
+
+            # Pausa humana entre links de um lote para proteger o IP fixo contra rate-limit (429)
+            if burst_count > 1:
+                wait_download_cooldown(
+                    item_index=burst_count,
+                    total_items=burst_count + 1,
+                    on_log=lambda m: _prog(2, m),
+                )
 
             try:
                 clip = download_video_to_library(

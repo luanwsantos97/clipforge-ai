@@ -220,6 +220,12 @@ export const api = {
     }),
 
   listPublishJobs: () => request('/api/publish/jobs'),
+  getPublishSafetyStatus: (profileId = '', platform = 'instagram') => {
+    const qs = new URLSearchParams()
+    if (profileId) qs.set('profile_id', profileId)
+    if (platform) qs.set('platform', platform)
+    return request(`/api/publish/safety-status?${qs.toString()}`)
+  },
   createPublishJobs: (payload) =>
     request('/api/publish/jobs', {
       method: 'POST',

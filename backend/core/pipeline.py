@@ -117,6 +117,17 @@ class PipelineManager:
             for b_idx, src in enumerate(sources, start=1):
                 if self._cancel_event.is_set():
                     raise RuntimeError("Fila em lote cancelada pelo usuário.")
+                if b_idx > 1 and str(src).startswith(("http://", "https://")):
+                    from backend.core.safety import wait_download_cooldown
+
+                    wait_download_cooldown(
+                        item_index=b_idx,
+                        total_items=len(sources),
+                        on_log=self._log,
+                        cancel_event=self._cancel_event,
+                    )
+                    if self._cancel_event.is_set():
+                        raise RuntimeError("Fila em lote cancelada pelo usuário.")
 
                 with self._lock:
                     self._state["batch_index"] = b_idx

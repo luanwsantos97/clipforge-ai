@@ -113,6 +113,8 @@ export default function PublishPage({
   const [scheduledFor, setScheduledFor] = useState(defaultLocalDatetime())
   const [intervalHours, setIntervalHours] = useState(3)
   const [scheduleMode, setScheduleMode] = useState('meta_native')
+  const [safetyStatus, setSafetyStatus] = useState(null)
+  const [bypassSafetyOnce, setBypassSafetyOnce] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [runningJobId, setRunningJobId] = useState(null)
   const [generatingViralCap, setGeneratingViralCap] = useState(false)
@@ -498,6 +500,11 @@ export default function PublishPage({
     return true
   }
 
+  useEffect(() => {
+    const plat = selectedPlatforms.find((p) => p !== 'export_package') || 'instagram'
+    api.getPublishSafetyStatus(profileId || '', plat).then(setSafetyStatus).catch(() => {})
+  }, [profileId, selectedPlatforms, jobs.length])
+
   const handleSubmit = async (publishNow) => {
     if (selectedClips.length === 0) {
       notify('Selecione pelo menos 1 vídeo da biblioteca para publicar ou agendar.', 'error')
@@ -535,7 +542,9 @@ export default function PublishPage({
         ig_cover_filename: activeProfileObj?.ig_cover_filename || null,
         ig_cover_method: activeProfileObj?.ig_cover_method || 'auto',
         music_by_clip: Object.keys(effectiveMusicByClip).length > 0 ? effectiveMusicByClip : null,
+        bypass_safety: Boolean(bypassSafetyOnce),
       })
+      setBypassSafetyOnce(false)
       const hasErr = (res.jobs || []).some((j) => j.status === 'error')
       const hasMetaCloud = (res.jobs || []).some((j) => j.status === 'scheduled_meta')
       notify(
@@ -1483,6 +1492,58 @@ export default function PublishPage({
             </div>
           </div>
 
+          {safetyStatus && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                safetyStatus.enabled
+                  ? 'bg-emerald-950/25 border-emerald-500/35 text-emerald-100'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold inline-flex items-center gap-1.5">
+                  <ShieldCheck className={`w-3.5 h-3.5 ${safetyStatus.enabled ? 'text-emerald-400' : 'text-zinc-500'}`} />
+                  {safetyStatus.enabled ? 'Modo Proteção Ativo' : 'Modo Proteção Desativado'}
+                </span>
+                {safetyStatus.enabled && (
+                  <>
+                    {safetyStatus.warmup_mode && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[10px] font-bold">
+                        🌱 Aquecimento (Página Nova)
+                      </span>
+                    )}
+                    <span className="text-zinc-300">
+                      Hoje: <strong>{safetyStatus.today_count}</strong>
+                      {safetyStatus.daily_limit > 0 ? `/${safetyStatus.daily_limit}` : ''}
+                    </span>
+                    {safetyStatus.human_jitter_enabled && (
+                      <span className="text-zinc-400">Jitter +{safetyStatus.jitter_max_minutes}m</span>
+                    )}
+                    {safetyStatus.quiet_hours_enabled && (
+                      <span className="text-zinc-400">
+                        Pausa {String(safetyStatus.quiet_start_hour).padStart(2, '0')}h–{String(safetyStatus.quiet_end_hour).padStart(2, '0')}h
+                      </span>
+                    )}
+                    {safetyStatus.min_interval_minutes > 0 && (
+                      <span className="text-zinc-400">Mín. {safetyStatus.min_interval_minutes}m entre posts</span>
+                    )}
+                  </>
+                )}
+              </div>
+              {safetyStatus.enabled && (
+                <label className="inline-flex items-center gap-1.5 text-[10px] text-zinc-400 hover:text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bypassSafetyOnce}
+                    onChange={(e) => setBypassSafetyOnce(e.target.checked)}
+                    className="accent-amber-500"
+                  />
+                  Liberar só desta vez
+                </label>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
@@ -1646,6 +1707,12 @@ export default function PublishPage({
                           <div className="text-[10px] text-zinc-500">
                             {new Date(job.scheduled_for).toLocaleString('pt-BR')}
                           </div>
+                          {Array.isArray(job.safety_notes) && job.safety_notes.length > 0 && (
+                            <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/40 text-emerald-300 text-[9px]">
+                              <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+                              {job.safety_notes.join(' · ')}
+                            </div>
+                          )}
                         </div>
                         {statusBadge(job.status)}
                       </div>

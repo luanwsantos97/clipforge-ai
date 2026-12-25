@@ -172,6 +172,9 @@ def download_media(
     if ffmpeg:
         ydl_opts["ffmpeg_location"] = str(Path(ffmpeg).parent)
     apply_ytdlp_auth_options(ydl_opts)
+    from backend.core.safety import apply_ytdlp_safety_options
+
+    apply_ytdlp_safety_options(ydl_opts)
 
     if on_log:
         on_log(f"Iniciando download via yt-dlp: {url}")

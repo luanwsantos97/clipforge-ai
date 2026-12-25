@@ -107,25 +107,38 @@ def preview_external_music(url: str) -> Response:
     )
 
 
+@router.get("/safety-status")
+def publish_safety_status(profile_id: str | None = None, platform: str = "instagram") -> dict[str, Any]:
+    """Retorna o resumo em tempo real do Modo Proteção (ritmo diário, janela noturna, próximo horário seguro)."""
+    from backend.core.safety import get_safety_status_summary
+
+    sync_due_meta_scheduled_jobs()
+    return get_safety_status_summary(load_jobs(), profile_id=profile_id, platform=platform)
+
+
 @router.post("/jobs")
 def schedule_or_publish(req: PublishCreateRequest) -> dict[str, Any]:
-    created = create_publish_jobs(
-        clip_ids=req.clip_ids,
-        profile_id=req.profile_id,
-        platform=req.platform,
-        platforms=req.platforms,
-        caption_mode=req.caption_mode,
-        custom_caption=req.custom_caption,
-        captions_by_clip=req.captions_by_clip,
-        scheduled_for=req.scheduled_for,
-        interval_hours=req.interval_hours,
-        publish_now=req.publish_now,
-        schedule_mode=req.schedule_mode,
-        ig_cover_enabled=req.ig_cover_enabled,
-        ig_cover_filename=req.ig_cover_filename,
-        ig_cover_method=req.ig_cover_method,
-        music_by_clip=req.music_by_clip,
-    )
+    try:
+        created = create_publish_jobs(
+            clip_ids=req.clip_ids,
+            profile_id=req.profile_id,
+            platform=req.platform,
+            platforms=req.platforms,
+            caption_mode=req.caption_mode,
+            custom_caption=req.custom_caption,
+            captions_by_clip=req.captions_by_clip,
+            scheduled_for=req.scheduled_for,
+            interval_hours=req.interval_hours,
+            publish_now=req.publish_now,
+            schedule_mode=req.schedule_mode,
+            ig_cover_enabled=req.ig_cover_enabled,
+            ig_cover_filename=req.ig_cover_filename,
+            ig_cover_method=req.ig_cover_method,
+            music_by_clip=req.music_by_clip,
+            bypass_safety=req.bypass_safety,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not created:
         raise HTTPException(status_code=400, detail="Nenhum corte válido encontrado para agendar/publicar.")
     return {"jobs": created}

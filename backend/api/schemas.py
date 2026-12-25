@@ -44,6 +44,7 @@ class PublishCreateRequest(BaseModel):
         default=None,
         description="Configuração opcional de música por clip_id: {enabled, track, volume, replace_original_audio, audio_name}",
     )
+    bypass_safety: bool = Field(default=False, description="Ignorar travas do Modo Proteção apenas nesta ação")
 
 
 class RadarSearchRequest(BaseModel):

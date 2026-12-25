@@ -586,24 +586,30 @@ def _dispatch_clips_to_schedule(
         first_id = clip_ids[0]
         rest_ids = clip_ids[1:]
         log_fn(f"Publicando 1º vídeo agora ({first_id}) em {', '.join(p.upper() for p in platforms)}...")
-        j_now = create_publish_jobs(
-            clip_ids=[first_id],
-            profile_id=profile_id,
-            platform=platforms[0],
-            platforms=platforms,
-            caption_mode=caption_mode,
-            captions_by_clip={first_id: captions_map.get(first_id, "")},
-            publish_now=True,
-            schedule_mode=schedule_mode,
-            music_by_clip={first_id: music_by_clip[first_id]} if music_by_clip else None,
-        )
-        all_jobs.extend(j_now)
-        pub_now_count = len([j for j in j_now if j.get("status") in ("published", "publishing")])
-        for j in j_now:
-            if j.get("status") == "error":
-                log_fn(f"Aviso ao publicar 1º vídeo ({j.get('platform')}): {j.get('error')}")
-            else:
-                log_fn(f"✓ 1º vídeo disparado ({j.get('platform').upper()} · status={j.get('status')}).")
+        try:
+            j_now = create_publish_jobs(
+                clip_ids=[first_id],
+                profile_id=profile_id,
+                platform=platforms[0],
+                platforms=platforms,
+                caption_mode=caption_mode,
+                captions_by_clip={first_id: captions_map.get(first_id, "")},
+                publish_now=True,
+                schedule_mode=schedule_mode,
+                music_by_clip={first_id: music_by_clip[first_id]} if music_by_clip else None,
+            )
+            all_jobs.extend(j_now)
+            pub_now_count = len([j for j in j_now if j.get("status") in ("published", "publishing")])
+            for j in j_now:
+                if j.get("status") == "error":
+                    log_fn(f"Aviso ao publicar 1º vídeo ({j.get('platform')}): {j.get('error')}")
+                else:
+                    log_fn(f"✓ 1º vídeo disparado ({j.get('platform').upper()} · status={j.get('status')}).")
+        except ValueError as safe_exc:
+            # Se o Modo Proteção segurou o disparo imediato (ex.: teto diário ou intervalo mínimo),
+            # move o 1º vídeo automaticamente para o próximo horário seguro na fila!
+            log_fn(f"🛡️ {safe_exc} — movendo 1º vídeo para agendamento automático no próximo horário seguro.")
+            rest_ids = list(clip_ids)
     else:
         rest_ids = list(clip_ids)
 

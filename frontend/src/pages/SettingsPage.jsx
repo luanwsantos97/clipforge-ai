@@ -20,6 +20,23 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
     cookies_browser: settings?.radar?.cookies_browser || '',
   })
   const [savingRadar, setSavingRadar] = useState(false)
+  const [safetyCfg, setSafetyCfg] = useState({
+    enabled: settings?.safety?.enabled ?? true,
+    warmup_mode: settings?.safety?.warmup_mode ?? false,
+    human_jitter_enabled: settings?.safety?.human_jitter_enabled ?? true,
+    jitter_max_minutes: settings?.safety?.jitter_max_minutes ?? 17,
+    quiet_hours_enabled: settings?.safety?.quiet_hours_enabled ?? true,
+    quiet_start_hour: settings?.safety?.quiet_start_hour ?? 23,
+    quiet_end_hour: settings?.safety?.quiet_end_hour ?? 7,
+    max_posts_per_day: settings?.safety?.max_posts_per_day ?? 5,
+    min_interval_minutes: settings?.safety?.min_interval_minutes ?? 90,
+    block_cross_page_duplicate: settings?.safety?.block_cross_page_duplicate ?? true,
+    download_cooldown_enabled: settings?.safety?.download_cooldown_enabled ?? true,
+    download_cooldown_min_sec: settings?.safety?.download_cooldown_min_sec ?? 6,
+    download_cooldown_max_sec: settings?.safety?.download_cooldown_max_sec ?? 15,
+    download_rate_limit_mbps: settings?.safety?.download_rate_limit_mbps ?? 0,
+  })
+  const [savingSafety, setSavingSafety] = useState(false)
   const [cookiesStatus, setCookiesStatus] = useState({ has_file: false, size_kb: 0, browser: '' })
   const [uploadingCookies, setUploadingCookies] = useState(false)
 
@@ -37,6 +54,51 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
       cookies_browser: settings?.radar?.cookies_browser || '',
     })
   }, [settings?.radar])
+
+  useEffect(() => {
+    if (!settings?.safety) return
+    setSafetyCfg({
+      enabled: settings.safety.enabled ?? true,
+      warmup_mode: settings.safety.warmup_mode ?? false,
+      human_jitter_enabled: settings.safety.human_jitter_enabled ?? true,
+      jitter_max_minutes: settings.safety.jitter_max_minutes ?? 17,
+      quiet_hours_enabled: settings.safety.quiet_hours_enabled ?? true,
+      quiet_start_hour: settings.safety.quiet_start_hour ?? 23,
+      quiet_end_hour: settings.safety.quiet_end_hour ?? 7,
+      max_posts_per_day: settings.safety.max_posts_per_day ?? 5,
+      min_interval_minutes: settings.safety.min_interval_minutes ?? 90,
+      block_cross_page_duplicate: settings.safety.block_cross_page_duplicate ?? true,
+      download_cooldown_enabled: settings.safety.download_cooldown_enabled ?? true,
+      download_cooldown_min_sec: settings.safety.download_cooldown_min_sec ?? 6,
+      download_cooldown_max_sec: settings.safety.download_cooldown_max_sec ?? 15,
+      download_rate_limit_mbps: settings.safety.download_rate_limit_mbps ?? 0,
+    })
+  }, [settings?.safety])
+
+  const handleSaveSafety = async () => {
+    setSavingSafety(true)
+    try {
+      const minS = Math.max(1, Math.min(60, Number(safetyCfg.download_cooldown_min_sec || 6)))
+      const maxS = Math.max(minS, Math.min(90, Number(safetyCfg.download_cooldown_max_sec || 15)))
+      await api.updateSettings('safety', {
+        ...safetyCfg,
+        jitter_max_minutes: Math.max(0, Math.min(45, Number(safetyCfg.jitter_max_minutes || 0))),
+        quiet_start_hour: Math.max(0, Math.min(23, Number(safetyCfg.quiet_start_hour ?? 23))),
+        quiet_end_hour: Math.max(0, Math.min(23, Number(safetyCfg.quiet_end_hour ?? 7))),
+        max_posts_per_day: Math.max(0, Math.min(30, Number(safetyCfg.max_posts_per_day || 0))),
+        min_interval_minutes: Math.max(0, Math.min(720, Number(safetyCfg.min_interval_minutes || 0))),
+        download_cooldown_min_sec: minS,
+        download_cooldown_max_sec: maxS,
+        download_rate_limit_mbps: Math.max(0, Math.min(50, Number(safetyCfg.download_rate_limit_mbps || 0))),
+      })
+      if (onSettingsUpdated) await onSettingsUpdated()
+      notify('Modo Proteção (IP Fixo & Ritmo Humano) salvo com sucesso!')
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setSavingSafety(false)
+    }
+  }
 
   const handleUploadCookies = async (e) => {
     const file = e.target.files?.[0]
@@ -119,6 +181,17 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
         >
           <Flame className="w-3.5 h-3.5" />
           Legendas Virais
+        </button>
+        <button
+          onClick={() => setSubTab('safety')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            subTab === 'safety'
+              ? 'bg-emerald-600 text-white'
+              : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          Modo Proteção (IP Fixo)
         </button>
         <button
           onClick={() => setSubTab('env')}
@@ -395,6 +468,254 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
                   placeholder="Twitch Client Secret (opcional)..."
                   className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
                 />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'safety' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-zinc-900/70 border border-emerald-500/35 p-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold flex items-center gap-2 text-emerald-100">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Modo Proteção · IP Fixo &amp; Ritmo Humano
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Protege seu IP fixo contra rate-limit em downloads em lote e mantém suas publicações no Instagram/Facebook com cadência natural (sem rajadas robóticas, sem madrugada e sem duplicatas entre páginas).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveSafety}
+                disabled={savingSafety}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSafety ? 'Salvando...' : 'Salvar Modo Proteção'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="flex items-start justify-between gap-3 p-4 rounded-xl bg-emerald-950/25 border border-emerald-500/35 cursor-pointer">
+                <div>
+                  <div className="text-xs font-semibold text-emerald-200">
+                    🛡️ Ativar Modo Proteção Global
+                  </div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    Aplica horários naturais, janela de descanso, limites diários e pausas em lotes de download automaticamente.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(safetyCfg.enabled)}
+                  onChange={(e) => setSafetyCfg({ ...safetyCfg, enabled: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-500 mt-0.5 shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-3 p-4 rounded-xl bg-amber-950/25 border border-amber-500/35 cursor-pointer">
+                <div>
+                  <div className="text-xs font-semibold text-amber-200">
+                    🌱 Modo Aquecimento (Página Nova)
+                  </div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    Recomendado nas 2 primeiras semanas de uma página nova: limita automaticamente a <strong>2 posts/dia</strong> e mínimo de <strong>3 horas</strong> entre envios.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(safetyCfg.warmup_mode)}
+                  onChange={(e) => setSafetyCfg({ ...safetyCfg, warmup_mode: e.target.checked })}
+                  className="w-4 h-4 accent-amber-500 mt-0.5 shrink-0"
+                />
+              </label>
+            </div>
+
+            {/* Bloco Publicações Instagram / Facebook */}
+            <div className="p-4 rounded-xl bg-zinc-950/75 border border-zinc-800 space-y-4">
+              <div className="text-xs font-semibold text-zinc-200">
+                📅 Cadência Humana nas Publicações (Instagram &amp; Facebook)
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
+                    <span>Horários naturais (Jitter aleatório)</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(safetyCfg.human_jitter_enabled)}
+                      onChange={(e) => setSafetyCfg({ ...safetyCfg, human_jitter_enabled: e.target.checked })}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span>Variação máxima (+3 até +{safetyCfg.jitter_max_minutes} min)</span>
+                    <span className="font-mono text-emerald-300">{safetyCfg.jitter_max_minutes} min</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="3"
+                    max="30"
+                    step="1"
+                    value={safetyCfg.jitter_max_minutes}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, jitter_max_minutes: Number(e.target.value) })}
+                    className="w-full accent-emerald-500"
+                  />
+                  <p className="text-[10px] text-zinc-500">
+                    Evita postar sempre no minuto :00 exato (ex.: 12:14, 15:23, 18:41).
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
+                    <span>Janela de descanso noturno (não postar de madrugada)</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(safetyCfg.quiet_hours_enabled)}
+                      onChange={(e) => setSafetyCfg({ ...safetyCfg, quiet_hours_enabled: e.target.checked })}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-0.5">Pausar a partir das</label>
+                      <select
+                        value={safetyCfg.quiet_start_hour}
+                        onChange={(e) => setSafetyCfg({ ...safetyCfg, quiet_start_hour: Number(e.target.value) })}
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
+                      >
+                        {[20, 21, 22, 23, 0, 1].map((h) => (
+                          <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-0.5">Retomar às</label>
+                      <select
+                        value={safetyCfg.quiet_end_hour}
+                        onChange={(e) => setSafetyCfg({ ...safetyCfg, quiet_end_hour: Number(e.target.value) })}
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
+                      >
+                        {[5, 6, 7, 8, 9, 10].map((h) => (
+                          <option key={h} value={h}>{String(h).padStart(2, '0')}:30</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-800/80">
+                <div>
+                  <label className="block text-xs text-zinc-300 mb-1">
+                    Limite diário por página ({safetyCfg.max_posts_per_day === 0 ? 'Sem limite' : `${safetyCfg.max_posts_per_day} posts/dia`})
+                  </label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="12"
+                    step="1"
+                    value={safetyCfg.max_posts_per_day}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, max_posts_per_day: Number(e.target.value) })}
+                    className="w-full accent-emerald-500"
+                  />
+                  <p className="text-[10px] text-zinc-500">
+                    Recomendado: 3 a 5/dia para páginas aquecidas. Excedentes vão automaticamente para o dia seguinte.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-zinc-300 mb-1">
+                    Intervalo mínimo entre posts ({safetyCfg.min_interval_minutes} min)
+                  </label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="360"
+                    step="15"
+                    value={safetyCfg.min_interval_minutes}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, min_interval_minutes: Number(e.target.value) })}
+                    className="w-full accent-emerald-500"
+                  />
+                  <p className="text-[10px] text-zinc-500">
+                    Bloqueia rajadas acidentais e garante espaçamento saudável entre cada vídeo.
+                  </p>
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between pt-2 border-t border-zinc-800/80 text-xs text-zinc-300 cursor-pointer">
+                <span>Bloquear tentativa de postar o mesmo vídeo em páginas diferentes (evita conteúdo duplicado)</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(safetyCfg.block_cross_page_duplicate)}
+                  onChange={(e) => setSafetyCfg({ ...safetyCfg, block_cross_page_duplicate: e.target.checked })}
+                  className="accent-emerald-500"
+                />
+              </label>
+            </div>
+
+            {/* Bloco Downloads IP Fixo */}
+            <div className="p-4 rounded-xl bg-zinc-950/75 border border-zinc-800 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-zinc-200">
+                  🌐 Proteção de IP Fixo em Downloads em Lote (YouTube / IG / TikTok / FB)
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(safetyCfg.download_cooldown_enabled)}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, download_cooldown_enabled: e.target.checked })}
+                    className="accent-emerald-500"
+                  />
+                  Ativo
+                </label>
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                Ao baixar vários links de uma vez, aguarda uma pausa aleatória entre cada vídeo e adiciona respiro entre requisições do <code>yt-dlp</code> para não acionar bloqueio temporário (429) no seu IP fixo.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Pausa mínima entre links (seg)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={45}
+                    value={safetyCfg.download_cooldown_min_sec}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, download_cooldown_min_sec: Number(e.target.value) })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Pausa máxima entre links (seg)
+                  </label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={90}
+                    value={safetyCfg.download_cooldown_max_sec}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, download_cooldown_max_sec: Number(e.target.value) })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Limite de banda MB/s (0 = livre)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={safetyCfg.download_rate_limit_mbps}
+                    onChange={(e) => setSafetyCfg({ ...safetyCfg, download_rate_limit_mbps: Number(e.target.value) })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
+                  />
+                </div>
               </div>
             </div>
           </div>

@@ -1624,11 +1624,55 @@ def create_publish_jobs(
     ig_cover_filename: str | None = None,
     ig_cover_method: str | None = None,
     music_by_clip: dict[str, dict[str, Any]] | None = None,
+    bypass_safety: bool = False,
 ) -> list[dict[str, Any]]:
+    from backend.core.safety import (
+        apply_human_schedule_slot,
+        check_cross_page_duplicate,
+        check_publish_now_guard,
+        collect_occupied_slots,
+        effective_limits,
+        get_safety_cfg,
+    )
+
     profile = _find_profile(profile_id)
+    resolved_pid = profile.get("id") if profile else profile_id
     base_dt = _now_utc() if publish_now else _parse_iso(scheduled_for)
     norm_plats = _normalize_platforms(platform, platforms)
     jobs = load_jobs()
+    safety_cfg = get_safety_cfg()
+    safety_active = bool(safety_cfg.get("enabled", True)) and not bypass_safety
+    is_real_social = any(p != "export_package" for p in norm_plats)
+
+    # 1. Travas do Modo Proteção antes de criar jobs em redes sociais
+    if safety_active and is_real_social:
+        valid_clip_ids = [cid for cid in clip_ids if (CLIPS_DIR / f"{cid}.mp4").exists()]
+        if publish_now and len(valid_clip_ids) > 1:
+            _, min_iv = effective_limits(safety_cfg)
+            if min_iv > 0:
+                raise ValueError(
+                    f"Modo Proteção: publicar {len(valid_clip_ids)} vídeos ao mesmo tempo em rajada aumenta o risco de "
+                    f"restrição. Use 'Agendar na Fila' para espaçar automaticamente (mín. {min_iv} min) ou publique 1 por vez."
+                )
+        if publish_now:
+            guard = check_publish_now_guard(resolved_pid, norm_plats, jobs, safety_cfg)
+            if not guard["allowed"]:
+                raise ValueError(guard["reason"])
+        for cid in valid_clip_ids:
+            dup = check_cross_page_duplicate(cid, resolved_pid, jobs, safety_cfg)
+            if dup is not None:
+                other_name = dup.get("page_name") or dup.get("profile_id") or "outra página"
+                raise ValueError(
+                    f"Modo Proteção: este vídeo já foi publicado ou agendado na página '{other_name}'. "
+                    "Repetir o mesmo arquivo entre páginas pode reduzir o alcance (desative a trava em Configurações → Modo Proteção se quiser liberar)."
+                )
+
+    occupied_slots = (
+        collect_occupied_slots(jobs, resolved_pid, norm_plats)
+        if (safety_active and is_real_social and not publish_now)
+        else []
+    )
+
     created: list[dict[str, Any]] = []
     meta_native_fb_queue: list[tuple[str, int]] = []
     cap_map = captions_by_clip or {}
@@ -1638,7 +1682,19 @@ def create_publish_jobs(
     for idx, clip_id in enumerate(clip_ids):
         if not (CLIPS_DIR / f"{clip_id}.mp4").exists():
             continue
-        run_dt = base_dt + timedelta(hours=float(interval_hours) * idx) if idx > 0 and interval_hours > 0 else base_dt
+        raw_dt = base_dt + timedelta(hours=float(interval_hours) * idx) if idx > 0 and interval_hours > 0 else base_dt
+        safety_notes: list[str] = []
+        if safety_active and is_real_social and not publish_now:
+            run_dt, safety_notes = apply_human_schedule_slot(raw_dt, safety_cfg, occupied_slots)
+            # Garante mínimo de 11 min no futuro quando for agendamento nativo da Meta (regra >= 10 min da Meta)
+            if use_meta_native and "facebook" in norm_plats:
+                min_meta_dt = _now_utc() + timedelta(minutes=11)
+                if run_dt < min_meta_dt:
+                    run_dt = min_meta_dt
+            occupied_slots.append(run_dt)
+        else:
+            run_dt = raw_dt
+
         explicit_cap = cap_map.get(clip_id) if clip_id in cap_map else None
         caption = _resolve_clip_caption(
             clip_id,
@@ -1668,6 +1724,7 @@ def create_publish_jobs(
                 "caption": caption,
                 "music_config": clip_music_cfg,
                 "scheduled_for": run_dt.isoformat(),
+                "safety_notes": safety_notes,
                 "status": "scheduled",
                 "message": "Enviando agendamento nativo para os servidores da Meta...",
                 "created_at": _now_utc().isoformat(),
@@ -1709,6 +1766,7 @@ def create_publish_jobs(
             "ig_cover_method": ig_cover_method,
             "music_config": clip_music_cfg,
             "scheduled_for": run_dt.isoformat(),
+            "safety_notes": safety_notes,
             "status": "scheduled",
             "message": local_msg,
             "created_at": _now_utc().isoformat(),
