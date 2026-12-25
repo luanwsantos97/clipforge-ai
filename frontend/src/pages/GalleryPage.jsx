@@ -28,12 +28,15 @@ export default function GalleryPage({ notify, onScheduleClip }) {
   const [editTextAlign, setEditTextAlign] = useState('center')
   const [editFontSize, setEditFontSize] = useState(56)
   const [editCardTheme, setEditCardTheme] = useState('') // '' | 'light' | 'dark'
+  const [editVideoFit, setEditVideoFit] = useState('fit_width') // 'fit_width' | 'contain' | 'fill'
   const [hookVariants, setHookVariants] = useState([])
   const [generatingHook, setGeneratingHook] = useState(false)
   const [editUseTemplate, setEditUseTemplate] = useState(true)
   const [editSubEnabled, setEditSubEnabled] = useState(true)
   const [editTrimTop, setEditTrimTop] = useState(0)
   const [editTrimBottom, setEditTrimBottom] = useState(0)
+  const [editTrimSides, setEditTrimSides] = useState(0)
+  const [editResetAutoCrop, setEditResetAutoCrop] = useState(false)
   const [kitClip, setKitClip] = useState(null)
   const [editSegments, setEditSegments] = useState([])
   const [transcribing, setTranscribing] = useState(false)
@@ -121,11 +124,14 @@ export default function GalleryPage({ notify, onScheduleClip }) {
     setEditTextAlign(clip.page_template?.text_align || 'center')
     setEditFontSize(Number(clip.page_template?.font_size || 56))
     setEditCardTheme(clip.page_template?.card_theme || '')
+    setEditVideoFit(clip.page_template?.video_fit || 'fit_width')
     setHookVariants([])
     setEditUseTemplate(Boolean(clip.page_template))
     setEditSubEnabled(clip.studio?.subtitle_enabled ?? true)
-    setEditTrimTop(0)
-    setEditTrimBottom(0)
+    setEditTrimTop(Number(clip.manual_trim?.top || 0))
+    setEditTrimBottom(Number(clip.manual_trim?.bottom || 0))
+    setEditTrimSides(Number(clip.manual_trim?.sides || 0))
+    setEditResetAutoCrop(false)
     setEditSegments((clip.segments || []).map((s) => ({ ...s })))
   }
 
@@ -166,11 +172,14 @@ export default function GalleryPage({ notify, onScheduleClip }) {
         text_align: editTextAlign,
         font_size: Number(editFontSize || 56),
         card_theme: editCardTheme || null,
+        video_fit: editVideoFit || 'fit_width',
         apply_page_template: editUseTemplate,
         subtitle_enabled: editSubEnabled,
         segments: editSegments,
         trim_top_pct: Number(editTrimTop || 0),
         trim_bottom_pct: Number(editTrimBottom || 0),
+        trim_sides_pct: Number(editTrimSides || 0),
+        reset_auto_crop: Boolean(editResetAutoCrop),
       })
       notify('Vídeo reprocessado com sucesso!')
       setEditingClip(null)
@@ -715,38 +724,104 @@ export default function GalleryPage({ notify, onScheduleClip }) {
                           />
                         </div>
                       </div>
+                      <div>
+                        <label className="block text-xs text-zinc-400 mb-1.5">
+                          Enquadramento do Vídeo no Card (evita cortar legendas nas laterais)
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {[
+                            {
+                              id: 'fit_width',
+                              label: '📐 Sem Cortar Laterais',
+                              desc: '100% largura · preserva textos laterais',
+                            },
+                            {
+                              id: 'contain',
+                              label: '🖼️ Vídeo Inteiro (0% Corte)',
+                              desc: 'Preserva topo, base e laterais',
+                            },
+                            {
+                              id: 'fill',
+                              label: '🔍 Zoom Preencher',
+                              desc: 'Amplia altura (pode cortar bordas)',
+                            },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setEditVideoFit(opt.id)}
+                              className={`text-left px-2.5 py-2 rounded-xl border cursor-pointer transition-all ${
+                                editVideoFit === opt.id
+                                  ? 'bg-violet-600/20 border-violet-500 text-violet-100'
+                                  : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              <div className="text-[11px] font-semibold">{opt.label}</div>
+                              <div className="text-[10px] opacity-75 mt-0.5">{opt.desc}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </>
                   )}
 
-                  <div className="grid grid-cols-2 gap-4 pt-2 border-t border-zinc-800">
-                    <div>
-                      <label className="block text-xs text-zinc-400 mb-1">
-                        Corte extra no topo ({editTrimTop}%)
-                      </label>
-                      <input
-                        type="range"
-                        min="0"
-                        max="40"
-                        step="2"
-                        value={editTrimTop}
-                        onChange={(e) => setEditTrimTop(Number(e.target.value))}
-                        className="w-full accent-violet-500"
-                      />
+                  <div className="space-y-3 pt-2 border-t border-zinc-800">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs text-zinc-400 mb-1">
+                          Corte extra no topo ({editTrimTop}%)
+                        </label>
+                        <input
+                          type="range"
+                          min="0"
+                          max="40"
+                          step="1"
+                          value={editTrimTop}
+                          onChange={(e) => setEditTrimTop(Number(e.target.value))}
+                          className="w-full accent-violet-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-400 mb-1">
+                          Corte extra na base ({editTrimBottom}%)
+                        </label>
+                        <input
+                          type="range"
+                          min="0"
+                          max="40"
+                          step="1"
+                          value={editTrimBottom}
+                          onChange={(e) => setEditTrimBottom(Number(e.target.value))}
+                          className="w-full accent-violet-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-400 mb-1">
+                          Corte extra nas laterais ({editTrimSides}%)
+                        </label>
+                        <input
+                          type="range"
+                          min="0"
+                          max="25"
+                          step="1"
+                          value={editTrimSides}
+                          onChange={(e) => setEditTrimSides(Number(e.target.value))}
+                          className="w-full accent-violet-500"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs text-zinc-400 mb-1">
-                        Corte extra na base ({editTrimBottom}%)
+
+                    {(editingClip?.source_crop_box || editingClip?.base_source_crop_box) && (
+                      <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editResetAutoCrop}
+                          onChange={(e) => setEditResetAutoCrop(e.target.checked)}
+                          className="accent-violet-500"
+                        />
+                        Ignorar recorte automático anterior (usar quadro 100% original do vídeo)
                       </label>
-                      <input
-                        type="range"
-                        min="0"
-                        max="40"
-                        step="2"
-                        value={editTrimBottom}
-                        onChange={(e) => setEditTrimBottom(Number(e.target.value))}
-                        className="w-full accent-violet-500"
-                      />
-                    </div>
+                    )}
                   </div>
                 </>
               ) : (

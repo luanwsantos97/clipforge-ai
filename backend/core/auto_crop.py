@@ -110,15 +110,22 @@ def _finalize_box(
     h: int,
     inset_margin: float,
 ) -> dict[str, float] | None:
-    nx = max(0.0, (x0 / w) + inset_margin)
-    ny = max(0.0, (y0 / h) + inset_margin)
-    nx2 = min(1.0, ((x1 + 1) / w) - inset_margin)
-    ny2 = min(1.0, ((y1 + 1) / h) - inset_margin)
+    raw_x = x0 / w
+    raw_y = y0 / h
+    raw_x2 = (x1 + 1) / w
+    raw_y2 = (y1 + 1) / h
+
+    # Protege legendas próximas às bordas laterais: nunca raspa faixas estreitas (< 4.5%) na esquerda/direita
+    nx = 0.0 if raw_x < 0.045 else max(0.0, raw_x + min(inset_margin, 0.004))
+    nx2 = 1.0 if raw_x2 > 0.955 else min(1.0, raw_x2 - min(inset_margin, 0.004))
+    ny = 0.0 if raw_y < 0.02 else max(0.0, raw_y + inset_margin)
+    ny2 = 1.0 if raw_y2 > 0.98 else min(1.0, raw_y2 - inset_margin)
+
     nw = nx2 - nx
     nh = ny2 - ny
     if nw < 0.35 or nh < 0.28:
         return None
-    if nw >= 0.93 and nh >= 0.93:
+    if nw >= 0.95 and nh >= 0.95:
         return None
     return {
         "x": round(nx, 4),

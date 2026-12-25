@@ -58,11 +58,39 @@ def _build_filter_complex(
 
     if template_box is not None:
         # Input 1 é o canvas PNG 1080x1920 gerado pelo Pillow com perfil + texto
-        # Usa crop-fill inteligente (increase + crop) para preencher 100% do palco grande sem faixas minúsculas!
         vx, vy, vw, vh = template_box["x"], template_box["y"], template_box["w"], template_box["h"]
-        filters.append(
-            f"[{src_label}]scale={vw}:{vh}:force_original_aspect_ratio=increase,crop={vw}:{vh},setsar=1[vid]"
-        )
+        fit_mode = str(template_box.get("video_fit") or "fit_width").strip().lower()
+        bg_hex = str(template_box.get("bg_hex") or "#000000").strip()
+        eff_aspect = float(template_box.get("video_aspect") or (vw / max(1, vh)))
+        stage_aspect = vw / max(1, vh)
+
+        if fit_mode == "contain":
+            # 0% corte nos 4 lados (preserva integralmente legendas no topo, base e laterais)
+            filters.append(
+                f"[{src_label}]scale={vw}:{vh}:force_original_aspect_ratio=decrease,"
+                f"pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1[vid]"
+            )
+        elif fit_mode == "fill":
+            # Zoom preenchimento total do palco
+            filters.append(
+                f"[{src_label}]scale={vw}:{vh}:force_original_aspect_ratio=increase,crop={vw}:{vh},setsar=1[vid]"
+            )
+        else:
+            # Padrão 'fit_width' (Sem Cortar Laterais):
+            # - Vídeos 16:9, 4:3, 1:1, 4:5, 3:4 (eff_aspect >= stage_aspect): decrease+pad garante
+            #   MATEMATICAMENTE 0px de corte lateral e 1080px ponta a ponta!
+            # - Vídeos bem altos (9:16): 1080px largura cheia (0px corte lateral) + recorte vertical suave
+            #   preservando a parte superior (14% do excedente no topo) para não cortar legendas embutidas!
+            if eff_aspect >= stage_aspect - 0.015:
+                filters.append(
+                    f"[{src_label}]scale={vw}:{vh}:force_original_aspect_ratio=decrease,"
+                    f"pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1[vid]"
+                )
+            else:
+                filters.append(
+                    f"[{src_label}]scale={vw}:{vh}:force_original_aspect_ratio=increase,"
+                    f"crop={vw}:{vh}:(iw-ow)/2:floor((ih-oh)*0.14),setsar=1[vid]"
+                )
         filters.append(
             f"[1:v][vid]overlay={vx}:{vy}[base]"
         )
@@ -252,6 +280,7 @@ def _render_from_base(
             text_align=page_template.get("text_align", "center"),
             font_size=int(page_template.get("font_size", 56)),
             card_theme=page_template.get("card_theme"),
+            video_fit=page_template.get("video_fit"),
         )
 
     logo_path: Path | None = None
@@ -557,17 +586,20 @@ def reprocess_clip(
     text_align: str = "center",
     font_size: int = 56,
     card_theme: str | None = None,
+    video_fit: str | None = None,
     apply_page_template: bool | None = None,
     subtitle_enabled: bool | None = None,
     updated_segments: list[dict[str, Any]] | None = None,
     trim_top_pct: float = 0.0,
     trim_bottom_pct: float = 0.0,
+    trim_sides_pct: float = 0.0,
+    reset_auto_crop: bool = False,
     active_profile: dict[str, Any] | None = None,
     brand_override: dict[str, Any] | None = None,
     on_log: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Reprocessa rapidamente um vídeo já gerado usando base.mp4 em cache, permitindo
-    alterar texto do card, tamanho/alinhamento, template da página, legendas e corte topo/base."""
+    alterar texto do card, tamanho/alinhamento, enquadramento, template da página, legendas e corte topo/base/laterais."""
     from backend.core.auto_crop import apply_manual_trim
 
     meta_path = CLIPS_DIR / f"{clip_id}.json"
@@ -606,6 +638,11 @@ def reprocess_clip(
     if use_tpl:
         prof = active_profile or (existing_tpl.get("profile") if isinstance(existing_tpl, dict) else None)
         if prof:
+            resolved_fit = (
+                video_fit
+                if video_fit in ("fit_width", "contain", "fill")
+                else (existing_tpl.get("video_fit") if isinstance(existing_tpl, dict) else "fit_width")
+            )
             page_template = {
                 "profile": prof,
                 "header_text": (
@@ -620,10 +657,16 @@ def reprocess_clip(
                     if card_theme in ("light", "dark")
                     else (existing_tpl.get("card_theme") if isinstance(existing_tpl, dict) else None)
                 ),
+                "video_fit": resolved_fit or "fit_width",
             }
 
-    base_crop = record.get("base_source_crop_box", record.get("source_crop_box"))
-    effective_crop = apply_manual_trim(base_crop, trim_top_pct=trim_top_pct, trim_bottom_pct=trim_bottom_pct)
+    base_crop = None if reset_auto_crop else record.get("base_source_crop_box", record.get("source_crop_box"))
+    effective_crop = apply_manual_trim(
+        base_crop,
+        trim_top_pct=trim_top_pct,
+        trim_bottom_pct=trim_bottom_pct,
+        trim_sides_pct=trim_sides_pct,
+    )
 
     out_video = CLIPS_DIR / f"{clip_id}.mp4"
     thumb_path = CLIPS_DIR / f"{clip_id}.jpg"
@@ -643,6 +686,11 @@ def reprocess_clip(
 
     record["base_source_crop_box"] = base_crop
     record["source_crop_box"] = effective_crop
+    record["manual_trim"] = {
+        "top": float(trim_top_pct or 0.0),
+        "bottom": float(trim_bottom_pct or 0.0),
+        "sides": float(trim_sides_pct or 0.0),
+    }
     record["segments"] = segments
     record["studio"] = studio_cfg
     record["brand"] = brand_cfg
@@ -776,8 +824,11 @@ def studio_edit_clip(
     text_align: str = "center",
     font_size: int = 56,
     card_theme: str | None = None,
+    video_fit: str | None = None,
     trim_top_pct: float = 0.0,
     trim_bottom_pct: float = 0.0,
+    trim_sides_pct: float = 0.0,
+    reset_auto_crop: bool = False,
     subtitle_enabled: bool | None = None,
     save_as_copy: bool = False,
     new_title: str | None = None,
@@ -1023,6 +1074,11 @@ def studio_edit_clip(
     if use_tpl:
         prof = active_profile or (existing_tpl.get("profile") if isinstance(existing_tpl, dict) else None)
         if prof:
+            resolved_fit = (
+                video_fit
+                if video_fit in ("fit_width", "contain", "fill")
+                else (existing_tpl.get("video_fit") if isinstance(existing_tpl, dict) else "fit_width")
+            )
             page_template = {
                 "profile": prof,
                 "header_text": (
@@ -1037,10 +1093,16 @@ def studio_edit_clip(
                     if card_theme in ("light", "dark")
                     else (existing_tpl.get("card_theme") if isinstance(existing_tpl, dict) else None)
                 ),
+                "video_fit": resolved_fit or "fit_width",
             }
 
-    base_crop = record.get("base_source_crop_box", record.get("source_crop_box"))
-    effective_crop = apply_manual_trim(base_crop, trim_top_pct=trim_top_pct, trim_bottom_pct=trim_bottom_pct)
+    base_crop = None if reset_auto_crop else record.get("base_source_crop_box", record.get("source_crop_box"))
+    effective_crop = apply_manual_trim(
+        base_crop,
+        trim_top_pct=trim_top_pct,
+        trim_bottom_pct=trim_bottom_pct,
+        trim_sides_pct=trim_sides_pct,
+    )
 
     out_video = CLIPS_DIR / f"{target_id}.mp4"
     thumb_path = CLIPS_DIR / f"{target_id}.jpg"
@@ -1099,6 +1161,8 @@ def studio_edit_clip(
         "narration_sync_subtitles": bool(narration_sync_subtitles),
         "trim_top_pct": trim_top_pct,
         "trim_bottom_pct": trim_bottom_pct,
+        "trim_sides_pct": trim_sides_pct,
+        "video_fit": (page_template or {}).get("video_fit", "fit_width"),
     }
     new_record["encoder"] = encoder_used
     new_record["updated_at"] = datetime.now(timezone.utc).isoformat()

@@ -726,10 +726,12 @@ def render_page_template_canvas(
     text_align: str = "center",
     font_size: int = 56,
     card_theme: str | None = None,
-) -> dict[str, int]:
+    video_fit: str | None = None,
+) -> dict[str, Any]:
     """Gera o canvas 1080x1920 estilo Card Viral de Página com:
     - Tema Fundo Branco + Escrita Preta ('light') ou Fundo Preto + Escrita Branca ('dark')
-    - Vídeo GRANDE de ponta a ponta (1080px de largura e ~60-72% da altura da tela)
+    - Vídeo GRANDE de ponta a ponta (1080px de largura) com preenchimento maximizado
+    - Enquadramento inteligente ('fit_width' padrão = 0% corte lateral; 'contain' = 0% corte nos 4 lados; 'fill' = zoom)
     - Cabeçalho compacto e chamativo no topo para maximizar retenção e engajamento.
     """
     theme = (card_theme or profile.get("card_theme") or "").strip().lower()
@@ -742,6 +744,10 @@ def render_page_template_canvas(
     else:
         bg_hex = profile.get("bg_color") or "#000000"
         text_hex = profile.get("text_color") or ("#111827" if _hex_luminance(bg_hex) > 0.55 else "#FFFFFF")
+
+    fit_mode = (video_fit or profile.get("video_fit") or "fit_width").strip().lower()
+    if fit_mode not in ("fit_width", "contain", "fill"):
+        fit_mode = "fit_width"
 
     is_light = _hex_luminance(bg_hex) > 0.55
     handle_hex = "#52525B" if is_light else "#A1A1AA"
@@ -758,14 +764,14 @@ def render_page_template_canvas(
         handle = f"@{handle}"
     verified = bool(profile.get("verified", True))
 
-    avatar_size = 112
-    font_name = _load_font(44, bold=True)
-    font_handle = _load_font(30, bold=False)
+    avatar_size = 104
+    font_name = _load_font(42, bold=True)
+    font_handle = _load_font(28, bold=False)
 
     body_size = max(40, min(72, int(font_size or 56)))
     font_body = _load_font(body_size, bold=True)
-    line_step = int(body_size * 1.24)
-    max_text_w = OUT_W - 108  # 972px de largura útil (texto mais limpo em menos linhas)
+    line_step = int(body_size * 1.22)
+    max_text_w = OUT_W - 96  # 984px de largura útil (texto limpo em menos linhas = mais palco pro vídeo)
 
     if isinstance(header_text, dict):
         header_text = str(header_text.get("headline") or header_text.get("text") or "")
@@ -773,34 +779,40 @@ def render_page_template_canvas(
     body_lines = wrap_text_with_emoji(draw, cleaned_body, font_body, max_text_w)[:4] if cleaned_body else []
     body_height = sum((int(line_step * 0.52) if ln == "" else line_step) for ln in body_lines) if body_lines else 0
 
-    gap_after_profile = 30 if body_lines else 26
-    gap_after_text = 34 if body_lines else 0
+    gap_after_profile = 22 if body_lines else 18
+    gap_after_text = 22 if body_lines else 0
     header_block_h = avatar_size + gap_after_profile + body_height + gap_after_text
 
-    # Vídeo GRANDE full-bleed (1080px de largura) ocupando ~62% a 72% do quadro 9:16!
+    # Vídeo GRANDE full-bleed (1080px de largura) com margens otimizadas para máximo preenchimento!
     video_w = OUT_W  # 1080px ponta a ponta
     aspect = float(video_aspect) if (video_aspect and video_aspect > 0.2) else (16.0 / 9.0)
 
-    safe_top = 132
-    safe_bottom = 1836
-    max_avail_vid_h = max(920, safe_bottom - (safe_top + header_block_h))
+    safe_top = 72
+    safe_bottom = 1876
+    max_avail_vid_h = max(960, safe_bottom - (safe_top + header_block_h))
+    natural_h = int(round(OUT_W / aspect))
 
-    if aspect <= 1.15:
-        # Vídeos verticais / quadrados: palco bem alto e imersivo
-        desired_vid_h = min(max_avail_vid_h, 1340)
+    if fit_mode == "fill":
+        # Modo Zoom Preencher: amplia o vídeo para preencher altura grande mesmo se for horizontal
+        if aspect <= 1.15:
+            desired_vid_h = min(max_avail_vid_h, 1460)
+        else:
+            desired_vid_h = min(max_avail_vid_h, 1200)
     else:
-        # Vídeos horizontais (16:9): palco amplo (~1120px) com crop cinematográfico sem virar faixinha minúscula
-        desired_vid_h = min(max_avail_vid_h, 1140)
+        # Modos 'fit_width' (padrão) e 'contain':
+        # Ajusta a altura do palco exatamente à proporção natural do vídeo em 1080px de largura,
+        # eliminando 100% o corte lateral de textos/legendas embutidos e maximizando o preenchimento!
+        desired_vid_h = min(max_avail_vid_h, max(540, natural_h))
 
     video_w = (video_w // 2) * 2
-    video_h = (max(880, int(desired_vid_h)) // 2) * 2
+    video_h = (max(480, int(desired_vid_h)) // 2) * 2
     video_x = 0
 
     total_block_h = header_block_h + video_h
     safe_h = safe_bottom - safe_top
-    # Mantém o cabeçalho bem posicionado no topo e centraliza suavemente quando sobrar espaço
+    # Mantém o conjunto bem enquadrado na área segura do Reels (evitando sobrepor ícones no rodapé)
     slack = max(0, safe_h - total_block_h)
-    start_y = safe_top + int(slack * 0.28)
+    start_y = safe_top + int(slack * 0.32)
 
     # 1. Cabeçalho do perfil (suporta emojis coloridos também no nome da página!)
     name_w = measure_text_with_emoji(draw, name, font_name)
@@ -836,18 +848,18 @@ def render_page_template_canvas(
     else:
         draw.ellipse((avatar_x, avatar_y, avatar_x + avatar_size, avatar_y + avatar_size), fill=avatar_placeholder)
 
-    text_x = avatar_x + avatar_size + 24
-    name_y = avatar_y + 12
+    text_x = avatar_x + avatar_size + 22
+    name_y = avatar_y + 10
     drawn_name_w = draw_text_with_emoji(img, draw, (text_x, name_y), name, font_name, text_hex)
 
     if verified:
-        bx = int(text_x + drawn_name_w) + 14
-        by = name_y + 9
-        r = 16
+        bx = int(text_x + drawn_name_w) + 12
+        by = name_y + 8
+        r = 15
         draw.ellipse((bx, by, bx + r * 2, by + r * 2), fill="#1D9BF0")
-        draw.line([(bx + 8, by + 17), (bx + 13, by + 22), (bx + 24, by + 11)], fill="#FFFFFF", width=4)
+        draw.line([(bx + 8, by + 16), (bx + 13, by + 21), (bx + 23, by + 10)], fill="#FFFFFF", width=4)
 
-    draw.text((text_x, name_y + 54), handle, font=font_handle, fill=handle_hex)
+    draw.text((text_x, name_y + 50), handle, font=font_handle, fill=handle_hex)
 
     # 2. Texto apelativo do Card (com emojis coloridos reais, alto contraste e ótima legibilidade!)
     cursor_y = avatar_y + avatar_size + gap_after_profile
@@ -872,7 +884,15 @@ def render_page_template_canvas(
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_png, format="PNG")
-    return {"x": video_x, "y": video_y, "w": video_w, "h": video_h}
+    return {
+        "x": video_x,
+        "y": video_y,
+        "w": video_w,
+        "h": video_h,
+        "bg_hex": bg_hex,
+        "video_fit": fit_mode,
+        "video_aspect": round(aspect, 4),
+    }
 
 
 # ---------------------------------------------------------------------------

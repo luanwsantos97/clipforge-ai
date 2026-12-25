@@ -120,11 +120,14 @@ class ReprocessClipRequest(BaseModel):
     text_align: str = Field(default="center", description="center | left")
     font_size: int = Field(default=56, ge=40, le=74)
     card_theme: str | None = Field(default=None, description="light | dark | None")
+    video_fit: str | None = Field(default=None, description="fit_width | contain | fill")
     apply_page_template: bool | None = None
     subtitle_enabled: bool | None = None
     segments: list[SubtitleSegmentIn] | None = None
     trim_top_pct: float = Field(default=0.0, ge=0.0, le=45.0)
     trim_bottom_pct: float = Field(default=0.0, ge=0.0, le=45.0)
+    trim_sides_pct: float = Field(default=0.0, ge=0.0, le=25.0)
+    reset_auto_crop: bool = Field(default=False)
 
 
 class StudioEditClipRequest(BaseModel):
@@ -152,8 +155,11 @@ class StudioEditClipRequest(BaseModel):
     text_align: str = Field(default="center", description="center | left")
     font_size: int = Field(default=56, ge=40, le=74)
     card_theme: str | None = Field(default=None, description="light | dark | None")
+    video_fit: str | None = Field(default=None, description="fit_width | contain | fill")
     trim_top_pct: float = Field(default=0.0, ge=0.0, le=45.0)
     trim_bottom_pct: float = Field(default=0.0, ge=0.0, le=45.0)
+    trim_sides_pct: float = Field(default=0.0, ge=0.0, le=25.0)
+    reset_auto_crop: bool = Field(default=False)
     subtitle_enabled: bool | None = None
     save_as_copy: bool = Field(default=False)
     new_title: str | None = None

@@ -97,8 +97,11 @@ export default function VideoStudioEditor({ notify }) {
   const [headerText, setHeaderText] = useState('')
   const [textAlign, setTextAlign] = useState('center')
   const [fontSize, setFontSize] = useState(56)
+  const [videoFit, setVideoFit] = useState('fit_width')
   const [trimTopPct, setTrimTopPct] = useState(0)
   const [trimBottomPct, setTrimBottomPct] = useState(0)
+  const [trimSidesPct, setTrimSidesPct] = useState(0)
+  const [resetAutoCrop, setResetAutoCrop] = useState(false)
   const [subtitleEnabled, setSubtitleEnabled] = useState(false)
   const [transcribingSubs, setTranscribingSubs] = useState(false)
   const [transcribeLang, setTranscribeLang] = useState('auto')
@@ -156,8 +159,11 @@ export default function VideoStudioEditor({ notify }) {
     setHeaderText(clip.page_template?.header_text || '')
     setTextAlign(clip.page_template?.text_align || 'center')
     setFontSize(Number(clip.page_template?.font_size || 56))
-    setTrimTopPct(Number(ed.trim_top_pct ?? 0))
-    setTrimBottomPct(Number(ed.trim_bottom_pct ?? 0))
+    setVideoFit(clip.page_template?.video_fit || ed.video_fit || 'fit_width')
+    setTrimTopPct(Number(ed.trim_top_pct ?? clip.manual_trim?.top ?? 0))
+    setTrimBottomPct(Number(ed.trim_bottom_pct ?? clip.manual_trim?.bottom ?? 0))
+    setTrimSidesPct(Number(ed.trim_sides_pct ?? clip.manual_trim?.sides ?? 0))
+    setResetAutoCrop(false)
     setSubtitleEnabled(Boolean(clip.studio?.subtitle_enabled))
     setCurrentTime(0)
     setPreviewRangeActive(false)
@@ -361,8 +367,11 @@ export default function VideoStudioEditor({ notify }) {
         header_text: headerText,
         text_align: textAlign,
         font_size: Number(fontSize),
+        video_fit: videoFit || 'fit_width',
         trim_top_pct: Number(trimTopPct),
         trim_bottom_pct: Number(trimBottomPct),
+        trim_sides_pct: Number(trimSidesPct),
+        reset_auto_crop: Boolean(resetAutoCrop),
         subtitle_enabled: subtitleEnabled,
         save_as_copy: saveAsCopy,
       })
@@ -1073,10 +1082,35 @@ export default function VideoStudioEditor({ notify }) {
                       />
                     </div>
                   </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      Enquadramento do Vídeo no Card
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'fit_width', label: '📐 Sem Corte Lateral' },
+                        { id: 'contain', label: '🖼️ Inteiro (0% Corte)' },
+                        { id: 'fill', label: '🔍 Zoom Preencher' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setVideoFit(opt.id)}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer transition-all ${
+                            videoFit === opt.id
+                              ? 'bg-violet-600/20 border-violet-500 text-violet-100'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </>
               )}
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">
                     Corte extra no topo ({trimTopPct}%)
@@ -1085,7 +1119,7 @@ export default function VideoStudioEditor({ notify }) {
                     type="range"
                     min={0}
                     max={40}
-                    step={2}
+                    step={1}
                     value={trimTopPct}
                     onChange={(e) => setTrimTopPct(Number(e.target.value))}
                     className="w-full accent-violet-500"
@@ -1099,13 +1133,38 @@ export default function VideoStudioEditor({ notify }) {
                     type="range"
                     min={0}
                     max={40}
-                    step={2}
+                    step={1}
                     value={trimBottomPct}
                     onChange={(e) => setTrimBottomPct(Number(e.target.value))}
                     className="w-full accent-violet-500"
                   />
                 </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    Corte extra nas laterais ({trimSidesPct}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={25}
+                    step={1}
+                    value={trimSidesPct}
+                    onChange={(e) => setTrimSidesPct(Number(e.target.value))}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
               </div>
+              {(selectedClip?.source_crop_box || selectedClip?.base_source_crop_box) && (
+                <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetAutoCrop}
+                    onChange={(e) => setResetAutoCrop(e.target.checked)}
+                    className="accent-violet-500"
+                  />
+                  Ignorar auto-crop anterior (usar quadro 100% original)
+                </label>
+              )}
             </div>
 
             {/* Barra de ações finais */}
