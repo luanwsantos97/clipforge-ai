@@ -7,10 +7,12 @@ import json
 import subprocess
 import threading
 import time
+import wave
 from pathlib import Path
 from typing import Any, Callable
 
 import httpx
+import numpy as np
 
 from backend.core.config import CACHE_DIR, TRANSCRIPTS_DIR, ensure_dirs, find_ffmpeg
 from backend.core.llm_providers import _extract_json_block
@@ -63,6 +65,45 @@ def _get_whisper_model(model_name: str):
         return _whisper_model_cache[model_name]
 
 
+def _load_wav_float32_16k(audio_path: Path) -> np.ndarray | str:
+    """Lê WAV PCM 16-bit mono 16kHz diretamente como float32 numpy array,
+    evitando a chamada interna av.open(..., metadata_errors='ignore') do faster-whisper
+    que quebra em versões incompatíveis do PyAV."""
+    if audio_path.suffix.lower() == ".wav" and audio_path.exists():
+        try:
+            with wave.open(str(audio_path), "rb") as wf:
+                if wf.getnchannels() == 1 and wf.getsampwidth() == 2 and wf.getframerate() == 16000:
+                    raw = wf.readframes(wf.getnframes())
+                    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        except Exception:
+            pass
+    # Fallback universal via FFmpeg -> PCM float32 16kHz mono direto na memória
+    ffmpeg = find_ffmpeg()
+    if ffmpeg and audio_path.exists():
+        proc = subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(audio_path),
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ],
+            capture_output=True,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+    return str(audio_path)
+
+
 def _transcribe_local(
     audio_path: Path,
     model_name: str,
@@ -81,8 +122,9 @@ def _transcribe_local(
 
     model = _get_whisper_model(model_name)
     lang_arg = None if not language or language == "auto" else language
+    audio_input = _load_wav_float32_16k(audio_path)
     segments_iter, info = model.transcribe(
-        str(audio_path),
+        audio_input,
         language=lang_arg,
         word_timestamps=True,
         vad_filter=True,
