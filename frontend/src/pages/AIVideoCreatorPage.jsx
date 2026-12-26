@@ -211,6 +211,7 @@ export default function AIVideoCreatorPage({
     setNumChapters(tpl.chapters || 3)
     setVisualStyle(tpl.visual_style || 'cinematic')
     setCtaMode(tpl.cta_mode || 'follow_next')
+    if (tpl.genre === 'humor_cartoon') setTargetDuration(25)
     notify(`Prompt "${tpl.title}" carregado! Clique em Gerar ou Piloto Automático.`)
   }
 
@@ -974,6 +975,8 @@ export default function AIVideoCreatorPage({
                   onChange={(e) => setTargetDuration(Number(e.target.value))}
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs"
                 >
+                  <option value={20}>~20s (3 cenas · Meme Rápido)</option>
+                  <option value={25}>~25s (3 cenas · Humor Curto)</option>
                   <option value={30}>~30s (4 cenas)</option>
                   <option value={45}>~45s (5 cenas)</option>
                   <option value={60}>~60s (6 cenas)</option>

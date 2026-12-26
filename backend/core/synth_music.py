@@ -136,6 +136,19 @@ GENRE_MUSIC_PROFILES: dict[str, dict[str, Any]] = {
         "warm_tape": True,
         "pulse": 0.16,
     },
+    "humor_cartoon": {
+        "name": "Comédia Cartoon Saltitante (Livre)",
+        "bpm": 128.0,
+        "chords": [
+            ("C2", ["C3", "E3", "G3", "C4"]),
+            ("A2", ["A3", "C4", "E4", "G4"]),
+            ("F2", ["F3", "A3", "C4", "F4"]),
+            ("G2", ["G3", "B3", "D4", "F4"]),
+        ],
+        "arp": ["C5", "E5", "G4", "A4", "F4", "D4", "G4", "B4"],
+        "warm_tape": False,
+        "pulse": 0.36,
+    },
 }
 
 
