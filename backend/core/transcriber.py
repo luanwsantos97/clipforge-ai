@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import os
+import re
 import subprocess
 import threading
 import time
@@ -14,16 +16,28 @@ from typing import Any, Callable
 import httpx
 import numpy as np
 
-from backend.core.config import CACHE_DIR, TRANSCRIPTS_DIR, ensure_dirs, find_ffmpeg
+from backend.core.config import CACHE_DIR, TRANSCRIPTS_DIR, ensure_dirs, find_ffmpeg, load_settings
 from backend.core.llm_providers import _extract_json_block
 from backend.core.media_intake import file_signature
+
+WHISPER_MODEL_ALIASES: dict[str, str] = {
+    "large-v3-turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+    "turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+}
+
+_REPEAT_CHAR_RE = re.compile(r"(.)\1{4,}", re.IGNORECASE)
 
 
 def is_local_whisper_installed() -> bool:
     return importlib.util.find_spec("faster_whisper") is not None
 
 
-def _extract_audio(video_path: Path, out_path: Path, mp3: bool = False) -> Path:
+def _extract_audio(
+    video_path: Path,
+    out_path: Path,
+    mp3: bool = False,
+    enhance_speech: bool = True,
+) -> Path:
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise RuntimeError("FFmpeg não encontrado para extração de áudio.")
@@ -36,13 +50,20 @@ def _extract_audio(video_path: Path, out_path: Path, mp3: bool = False) -> Path:
         "-i",
         str(video_path),
         "-vn",
+    ]
+    if enhance_speech:
+        # Ancora PTS em 0.000s (evita drift de sincronia) e destaca a faixa da voz humana sobre música/SFX
+        cmd += ["-af", "aresample=async=1:first_pts=0,highpass=f=95,lowpass=f=7600,dynaudnorm=f=150:g=15:m=10"]
+    else:
+        cmd += ["-af", "aresample=async=1:first_pts=0"]
+    cmd += [
         "-ac",
         "1",
         "-ar",
         "16000",
     ]
     if mp3:
-        cmd += ["-c:a", "libmp3lame", "-b:a", "48k", str(out_path)]
+        cmd += ["-c:a", "libmp3lame", "-b:a", "64k", str(out_path)]
     else:
         cmd += ["-c:a", "pcm_s16le", str(out_path)]
 
@@ -56,13 +77,95 @@ _whisper_cache_lock = threading.Lock()
 _whisper_model_cache: dict[str, Any] = {}
 
 
+def _resolve_whisper_model_id(model_name: str) -> str:
+    clean = (model_name or "large-v3-turbo").strip()
+    return WHISPER_MODEL_ALIASES.get(clean.lower(), clean)
+
+
 def _get_whisper_model(model_name: str):
     from faster_whisper import WhisperModel
 
+    resolved = _resolve_whisper_model_id(model_name)
+    # Injeta HF_TOKEN do usuário se configurado para evitar rate-limit anônimo (429) no HuggingFace
+    try:
+        hf_key = str((load_settings().get("ai") or {}).get("hf_api_key") or "").strip()
+        if hf_key and not os.environ.get("HF_TOKEN"):
+            os.environ["HF_TOKEN"] = hf_key
+    except Exception:
+        pass
+
     with _whisper_cache_lock:
-        if model_name not in _whisper_model_cache:
-            _whisper_model_cache[model_name] = WhisperModel(model_name, device="cpu", compute_type="int8")
-        return _whisper_model_cache[model_name]
+        if resolved not in _whisper_model_cache:
+            _whisper_model_cache[resolved] = WhisperModel(resolved, device="cpu", compute_type="int8")
+        return _whisper_model_cache[resolved]
+
+
+def _clean_and_tighten_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Remove alucinações repetitivas (ex.: 'óóóóóóód') e corrige palavras cujo início
+    foi esticado pelo Whisper através de silêncios/música, cravando a sincronia na fala real."""
+    cleaned: list[dict[str, Any]] = []
+    for raw in words:
+        tok = str(raw.get("word") or "").strip()
+        if not tok:
+            continue
+        # Descarta alucinação clássica de caractere repetido 5+ vezes (ex.: "óóóóóód")
+        if _REPEAT_CHAR_RE.search(tok) and len(tok) >= 8:
+            continue
+        s = max(0.0, float(raw.get("start", 0.0)))
+        e = max(s + 0.04, float(raw.get("end", s + 0.2)))
+        # Se o Whisper esticou o start de uma palavra curta por > 0.95s (puxando silêncio/música antes),
+        # aperta o start próximo do momento real em que a palavra é pronunciada!
+        if (e - s) > 0.95 and len(tok) <= 14:
+            natural_dur = max(0.32, min(0.85, len(tok) * 0.085))
+            s = max(s, round(e - natural_dur, 3))
+        if cleaned and s < cleaned[-1]["start"]:
+            s = cleaned[-1]["start"]
+            e = max(s + 0.04, e)
+        cleaned.append({"word": tok, "start": round(s, 3), "end": round(e, 3)})
+    return cleaned
+
+
+def extract_audio_waveform(video_path: Path, bars: int = 200) -> dict[str, Any]:
+    """Extrai o envelope RMS normalizado (0..1) do áudio para exibir waveform visual estilo YouTube Studio."""
+    ffmpeg = find_ffmpeg()
+    n_bars = max(40, min(400, int(bars or 200)))
+    if not ffmpeg or not video_path.exists():
+        return {"duration": 0.0, "peaks": [0.0] * n_bars}
+    proc = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(video_path),
+            "-vn",
+            "-af",
+            "aresample=async=1:first_pts=0",
+            "-ac",
+            "1",
+            "-ar",
+            "8000",
+            "-f",
+            "f32le",
+            "pipe:1",
+        ],
+        capture_output=True,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        return {"duration": 0.0, "peaks": [0.0] * n_bars}
+    samples = np.frombuffer(proc.stdout, dtype=np.float32)
+    if samples.size == 0:
+        return {"duration": 0.0, "peaks": [0.0] * n_bars}
+    duration = round(float(samples.size) / 8000.0, 3)
+    chunks = np.array_split(np.abs(samples), n_bars)
+    rms = np.array([float(np.sqrt(np.mean(c * c))) if c.size else 0.0 for c in chunks], dtype=np.float32)
+    max_v = float(np.percentile(rms, 98)) if rms.size else 1.0
+    if max_v <= 1e-6:
+        peaks = [0.0] * n_bars
+    else:
+        peaks = [round(float(min(1.0, v / max_v)), 3) for v in rms]
+    return {"duration": duration, "peaks": peaks}
 
 
 def _load_wav_float32_16k(audio_path: Path) -> np.ndarray | str:
@@ -108,6 +211,7 @@ def _transcribe_local(
     audio_path: Path,
     model_name: str,
     language: str,
+    context_hint: str = "",
     on_log: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
@@ -123,14 +227,41 @@ def _transcribe_local(
     model = _get_whisper_model(model_name)
     lang_arg = None if not language or language == "auto" else language
     audio_input = _load_wav_float32_16k(audio_path)
+
+    hint_clean = (context_hint or "").strip()
+    if lang_arg == "pt" or (lang_arg is None and hint_clean):
+        base_prompt = "Transcrição fiel e exata de falas em português do Brasil, com pontuação natural."
+        initial_prompt = f"{base_prompt} Termos e nomes: {hint_clean}." if hint_clean else base_prompt
+    elif hint_clean:
+        initial_prompt = f"Accurate verbatim speech transcription. Key terms: {hint_clean}."
+    else:
+        initial_prompt = None
+
     segments_iter, info = model.transcribe(
         audio_input,
         language=lang_arg,
+        task="transcribe",
+        beam_size=5,
+        best_of=5,
+        patience=1.2,
+        condition_on_previous_text=False,
+        repetition_penalty=1.12,
+        no_speech_threshold=0.55,
+        log_prob_threshold=-0.85,
+        compression_ratio_threshold=2.2,
+        hallucination_silence_threshold=1.2,
         word_timestamps=True,
         vad_filter=True,
+        vad_parameters={
+            "threshold": 0.45,
+            "min_speech_duration_ms": 180,
+            "min_silence_duration_ms": 300,
+            "speech_pad_ms": 160,
+        },
+        initial_prompt=initial_prompt,
     )
 
-    words: list[dict[str, Any]] = []
+    raw_words: list[dict[str, Any]] = []
     texts: list[str] = []
     for seg in segments_iter:
         if cancel_event and cancel_event.is_set():
@@ -141,11 +272,12 @@ def _transcribe_local(
             for w in seg.words:
                 tok = (w.word or "").strip()
                 if tok:
-                    words.append({"word": tok, "start": round(float(w.start), 3), "end": round(float(w.end), 3)})
+                    raw_words.append({"word": tok, "start": round(float(w.start), 3), "end": round(float(w.end), 3)})
 
+    words = _clean_and_tighten_words(raw_words)
     return {
         "language": getattr(info, "language", language or "auto"),
-        "text": " ".join(texts).strip(),
+        "text": " ".join(w["word"] for w in words).strip() or " ".join(texts).strip(),
         "words": words,
     }
 
@@ -376,9 +508,10 @@ def transcribe_video(
     ai_cfg = settings.get("ai", {})
     provider = tr_cfg.get("provider", "local_whisper")
     language = tr_cfg.get("language", "auto")
-    model_name = tr_cfg.get("whisper_model", "small")
+    model_name = tr_cfg.get("whisper_model", "large-v3-turbo")
+    safe_model_tag = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(model_name))[:32]
 
-    cache_file = TRANSCRIPTS_DIR / f"{sig}_{language}.json"
+    cache_file = TRANSCRIPTS_DIR / f"{sig}_{language}_{safe_model_tag}.json"
     if cache_file.exists():
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -418,6 +551,8 @@ def transcribe_clip_for_sync(
     clip_video_path: Path,
     settings: dict[str, Any],
     language_hint: str | None = None,
+    model_override: str | None = None,
+    context_hint: str = "",
     on_log: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> list[dict[str, Any]] | None:
@@ -429,7 +564,7 @@ def transcribe_clip_for_sync(
     ai_cfg = settings.get("ai", {})
     provider = tr_cfg.get("provider", "local_whisper")
     language = language_hint or tr_cfg.get("language", "auto")
-    model_name = tr_cfg.get("whisper_model", "small")
+    model_name = (model_override or tr_cfg.get("whisper_model") or "large-v3-turbo").strip()
 
     # Se o usuário escolheu Gemini Audio mas Whisper local está instalado, usa Whisper local para cravar a sincronia!
     effective_provider = provider
@@ -443,10 +578,17 @@ def transcribe_clip_for_sync(
     if effective_provider == "local_whisper":
         if not is_local_whisper_installed():
             return None
-        wav = _extract_audio(clip_video_path, audio_tmp.with_suffix(".wav"), mp3=False)
+        wav = _extract_audio(clip_video_path, audio_tmp.with_suffix(".wav"), mp3=False, enhance_speech=True)
         if on_log:
-            on_log("Cravando sincronia das legendas com Whisper no áudio do corte...")
-        res = _transcribe_local(wav, model_name, language, on_log=None, cancel_event=cancel_event)
+            on_log(f"Cravando sincronia das legendas com Whisper ({model_name}) no áudio do corte...")
+        res = _transcribe_local(
+            wav,
+            model_name,
+            language,
+            context_hint=context_hint,
+            on_log=None,
+            cancel_event=cancel_event,
+        )
         wav.unlink(missing_ok=True)
         return res.get("words") or None
 

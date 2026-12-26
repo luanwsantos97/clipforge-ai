@@ -518,6 +518,8 @@ def rerender_clip_subtitles(
 def _transcribe_video_to_segments(
     video_path: Path,
     language_hint: str | None = None,
+    model_override: str | None = None,
+    context_hint: str = "",
     on_log: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Transcreve o áudio de um vídeo MP4 já baixado/renderizado usando Whisper (local ou API)
@@ -535,6 +537,8 @@ def _transcribe_video_to_segments(
         clip_video_path=video_path,
         settings=settings,
         language_hint=hint,
+        model_override=model_override,
+        context_hint=context_hint,
         on_log=on_log,
     )
     if not words:
@@ -552,6 +556,8 @@ def _transcribe_video_to_segments(
 def transcribe_clip_on_demand(
     clip_id: str,
     language_hint: str | None = None,
+    model_override: str | None = None,
+    context_hint: str = "",
     burn_subtitles: bool = False,
     active_profile: dict[str, Any] | None = None,
     brand_override: dict[str, Any] | None = None,
@@ -574,11 +580,18 @@ def transcribe_clip_on_demand(
     if not base_video.exists() and rendered_mp4.exists():
         shutil.copy2(rendered_mp4, base_video)
 
+    # Prioriza o vídeo final (rendered_mp4) caso tenha sido cortado/acelerado no Estúdio, para sincronia 100% exata!
     audio_src = base_video if base_video.exists() else (orig_base if orig_base.exists() else rendered_mp4)
     if not audio_src.exists():
         raise FileNotFoundError("Arquivo de vídeo não encontrado para transcrição.")
 
-    segments = _transcribe_video_to_segments(audio_src, language_hint=language_hint, on_log=on_log)
+    segments = _transcribe_video_to_segments(
+        audio_src,
+        language_hint=language_hint,
+        model_override=model_override,
+        context_hint=context_hint,
+        on_log=on_log,
+    )
     if not segments:
         raise ValueError(
             "Nenhuma fala foi detectada no áudio deste vídeo (pode conter apenas música ou som ambiente)."

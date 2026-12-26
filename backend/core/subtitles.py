@@ -48,9 +48,9 @@ def escape_ass_text(text: str) -> str:
 
 def group_words(
     words: list[dict[str, Any]],
-    max_words: int = 5,
-    max_gap: float = 0.45,
-    max_duration: float = 3.5,
+    max_words: int = 4,
+    max_gap: float = 0.35,
+    max_duration: float = 2.8,
 ) -> list[list[dict[str, Any]]]:
     """Agrupa palavras em blocos curtos respeitando pausas e pontuação."""
     groups: list[list[dict[str, Any]]] = []

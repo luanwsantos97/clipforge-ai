@@ -160,6 +160,18 @@ def get_clip_thumb(clip_id: str) -> FileResponse:
     return FileResponse(thumb_path, media_type="image/jpeg")
 
 
+@router.get("/{clip_id}/waveform")
+def get_clip_waveform(clip_id: str, bars: int = 200) -> dict[str, Any]:
+    """Retorna o envelope de amplitude do áudio (0..1) para a linha do tempo visual estilo YouTube Studio."""
+    from backend.core.transcriber import extract_audio_waveform
+
+    base_video = CACHE_DIR / "review" / clip_id / "base.mp4"
+    video_path = base_video if base_video.exists() else (CLIPS_DIR / f"{clip_id}.mp4")
+    if not video_path.exists():
+        raise HTTPException(status_code=404, detail="Arquivo de vídeo não encontrado.")
+    return extract_audio_waveform(video_path, bars=bars)
+
+
 @router.post("/{clip_id}/transcribe")
 def transcribe_clip_endpoint(clip_id: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     """Lê o áudio de um vídeo já baixado/salvo na Biblioteca e gera legendas faladas sincronizadas."""
@@ -173,6 +185,8 @@ def transcribe_clip_endpoint(clip_id: str, body: dict[str, Any] | None = None) -
         updated = transcribe_clip_on_demand(
             clip_id=clip_id,
             language_hint=payload.get("language"),
+            model_override=payload.get("whisper_model"),
+            context_hint=str(payload.get("context_hint") or ""),
             burn_subtitles=bool(payload.get("burn_subtitles", False)),
             active_profile=active_prof,
             brand_override=settings.get("brand"),

@@ -105,6 +105,8 @@ export const api = {
   getPipelineStatus: () => request('/api/pipeline/status'),
 
   listClips: () => request('/api/clips'),
+  getClipWaveform: (clipId, bars = 180) =>
+    request(`/api/clips/${encodeURIComponent(clipId)}/waveform?bars=${bars}`),
   transcribeClip: (clipId, payload = {}) =>
     request(`/api/clips/${encodeURIComponent(clipId)}/transcribe`, {
       method: 'POST',

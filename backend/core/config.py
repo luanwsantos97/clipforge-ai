@@ -113,7 +113,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "transcription": {
         "provider": "local_whisper",  # local_whisper | groq_whisper | openai_whisper | gemini_audio
-        "whisper_model": "small",
+        "whisper_model": "large-v3-turbo",
         "language": "auto",  # auto | pt | en | es
     },
     "studio": {

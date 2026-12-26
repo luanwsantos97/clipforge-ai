@@ -346,10 +346,11 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
                 onChange={(e) => setTranscription({ ...transcription, whisper_model: e.target.value })}
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm"
               >
-                <option value="tiny">tiny (muito rápido, menos preciso)</option>
+                <option value="large-v3-turbo">large-v3-turbo (Máxima precisão PT-BR — recomendado)</option>
+                <option value="medium">medium (alta precisão)</option>
+                <option value="small">small (mais leve, menos preciso)</option>
                 <option value="base">base (rápido)</option>
-                <option value="small">small (equilibrado — recomendado)</option>
-                <option value="medium">medium (alta precisão, mais pesado)</option>
+                <option value="tiny">tiny (muito rápido, básico)</option>
               </select>
             </div>
           )}
