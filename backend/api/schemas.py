@@ -17,7 +17,7 @@ class PipelineStartRequest(BaseModel):
     card_theme: str | None = Field(default=None, description="Tema do card: light (fundo branco) | dark (fundo preto) | None (usa perfil)")
     auto_viral_header: bool = Field(default=True, description="Gera automaticamente texto apelativo de alto engajamento se header_text estiver vazio")
     niche: str = Field(default="", description="Nicho do vídeo (ex.: viagens, memes, receitas) para textos apelativos")
-    preset: str = Field(default="general", description="general | gaming | podcast | education")
+    preset: str = Field(default="general", description="general | gaming | podcast | education | comedy")
     focus: str = Field(default="", description="O que priorizar na curadoria")
     max_clips: int = Field(default=5, ge=1, le=20)
     min_duration: float = Field(default=15.0, ge=5.0, le=120.0)

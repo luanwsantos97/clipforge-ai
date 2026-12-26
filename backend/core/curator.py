@@ -24,6 +24,14 @@ PRESETS: dict[str, dict[str, str]] = {
         "label": "Aulas / Educacional",
         "guidance": "Priorize explicações didáticas completas, dicas práticas rápidas, mitos desmentidos e resumos de alto valor para quem assiste em formato curto.",
     },
+    "comedy": {
+        "label": "Humor / Desenhos & Memes (10–35s)",
+        "guidance": (
+            "Priorize diálogos icônicos, falas engraçadas, piadas completas, bordões famosos, reações absurdas e punchlines rápidas (10s a 35s). "
+            "Corte com precisão cirúrgica: comece exatamente na preparação da piada (sem silêncio morto antes) e termine logo após a fala final/punchline, "
+            "nunca cortando no meio de uma frase ou antes da graça acontecer."
+        ),
+    },
 }
 
 SYSTEM_PROMPT = """Você é um editor sênior especialista em cortes virais verticais (Reels, TikTok, Shorts).

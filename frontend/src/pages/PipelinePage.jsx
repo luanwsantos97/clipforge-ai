@@ -12,15 +12,29 @@ import {
   ChevronDown,
   ChevronUp,
   LayoutTemplate,
+  Search,
+  Eye,
+  Clock,
 } from 'lucide-react'
 import { api } from '../api/client'
 import PageGuideBanner from '../components/PageGuideBanner'
 
 const PRESET_LIST = [
+  { id: 'comedy', name: '😂 Humor / Desenhos & Memes', desc: 'Cortes precisos (10–35s) de piadas, falas icônicas e memes' },
   { id: 'general', name: 'Uso Geral', desc: 'Histórias completas, insights e ganchos fortes' },
   { id: 'gaming', name: 'VOD / Gaming', desc: 'Jogadas intensas, reações, sustos e chat' },
   { id: 'podcast', name: 'Podcast / Entrevista', desc: 'Debates, conselhos práticos e revelações' },
   { id: 'education', name: 'Aulas / Educacional', desc: 'Explicações didáticas e dicas rápidas' },
+]
+
+const EPISODE_QUICK_CHIPS = [
+  'Pica Pau episódio completo dublado',
+  'Pica Pau Rachador',
+  'Pica Pau Biruta',
+  'Pica Pau Catarata',
+  'Pica Pau Barbeiro de Sevilha',
+  'Pica Pau Zeca Urubu',
+  'Pica Pau melhores momentos dublado',
 ]
 
 const STAGES = [
@@ -64,6 +78,64 @@ export default function PipelinePage({
   const [skipStart, setSkipStart] = useState(0)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [showEpisodeSearch, setShowEpisodeSearch] = useState(false)
+  const [episodeQuery, setEpisodeQuery] = useState('Pica Pau episódio completo dublado')
+  const [searchingEpisodes, setSearchingEpisodes] = useState(false)
+  const [episodeResults, setEpisodeResults] = useState([])
+
+  const handleSearchEpisodes = async (overrideQuery = null) => {
+    const q = (overrideQuery !== null ? overrideQuery : episodeQuery).trim()
+    if (!q) {
+      notify('Digite o nome do episódio ou desenho para buscar.', 'error')
+      return
+    }
+    if (overrideQuery !== null) setEpisodeQuery(overrideQuery)
+    setShowEpisodeSearch(true)
+    setSearchingEpisodes(true)
+    try {
+      const res = await api.searchRadar({
+        niche: 'memes',
+        query: q,
+        language: 'pt',
+        source: 'youtube',
+        orientation: 'all',
+        sort_by: 'views',
+        strict_niche: false,
+        max_duration: 1800,
+        limit: 12,
+        respect_cooldown: false,
+      })
+      const items = res.items || []
+      setEpisodeResults(items)
+      if (items.length === 0) {
+        notify('Nenhum episódio encontrado para essa busca. Tente outro termo.', 'error')
+      }
+    } catch (err) {
+      notify(err.message || 'Falha ao buscar episódios.', 'error')
+    } finally {
+      setSearchingEpisodes(false)
+    }
+  }
+
+  const selectPresetSmart = (presetId) => {
+    setPreset(presetId)
+    if (presetId === 'comedy') {
+      setMinDuration(10)
+      setMaxDuration(35)
+      setMaxClips(8)
+      setIncludeSubtitles(true)
+      if (!focus.trim()) {
+        setFocus('Falas icônicas, piadas rápidas, bordões engraçados e memes clássicos, cortando exatamente no início e no fim da piada')
+      }
+    }
+  }
+
+  const pickEpisodeForCutting = (item) => {
+    setSourceInput(item.url)
+    selectPresetSmart('comedy')
+    setShowEpisodeSearch(false)
+    notify(`Episódio "${item.title}" carregado com preset Humor (10–35s) + Legendas Automáticas! Clique em Iniciar.`)
+  }
 
   const running = Boolean(status?.running)
   const templateEnabled = Boolean(settings?.viral?.page_template_enabled)
@@ -199,6 +271,113 @@ export default function PipelinePage({
               />
             </label>
           </div>
+
+          {mode === 'clips' && (
+            <div className="pt-1 border-t border-zinc-800/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEpisodeSearch((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  {showEpisodeSearch
+                    ? 'Ocultar Buscador de Episódios Mais Vistos'
+                    : '🔍 Buscar Episódios / Vídeos Mais Vistos no YouTube (ex.: Pica-Pau)'}
+                </button>
+              </div>
+
+              {showEpisodeSearch && (
+                <div className="rounded-xl bg-zinc-950/90 border border-amber-500/30 p-3 space-y-2.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={episodeQuery}
+                      onChange={(e) => setEpisodeQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSearchEpisodes()}
+                      placeholder="Ex.: Pica Pau episódio completo dublado, Rachador, Biruta..."
+                      className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSearchEpisodes()}
+                      disabled={searchingEpisodes}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {searchingEpisodes ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                      Buscar Mais Vistos
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {EPISODE_QUICK_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => handleSearchEpisodes(chip)}
+                        disabled={searchingEpisodes}
+                        className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10px] text-zinc-300 cursor-pointer"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+
+                  {episodeResults.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1 pt-1">
+                      {episodeResults.map((item) => {
+                        const durSec = Math.round(Number(item.duration || 0))
+                        const durTxt = durSec > 0 ? `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}` : ''
+                        const viewsTxt = item.views ? `${Number(item.views).toLocaleString('pt-BR')} views` : ''
+                        return (
+                          <div
+                            key={item.id || item.url}
+                            className="flex gap-2.5 p-2 rounded-xl bg-zinc-900/90 border border-zinc-800 hover:border-amber-500/50 transition-all"
+                          >
+                            {item.thumbnail && (
+                              <img
+                                src={item.thumbnail}
+                                alt={item.title}
+                                className="w-20 h-14 rounded-lg object-cover shrink-0 bg-black"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1 flex flex-col justify-between gap-1">
+                              <div className="text-[11px] font-medium text-zinc-100 line-clamp-2 leading-snug">
+                                {item.title}
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] text-zinc-400 inline-flex items-center gap-2 truncate">
+                                  {durTxt && (
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <Clock className="w-2.5 h-2.5" />
+                                      {durTxt}
+                                    </span>
+                                  )}
+                                  {viewsTxt && (
+                                    <span className="inline-flex items-center gap-0.5 text-amber-300">
+                                      <Eye className="w-2.5 h-2.5" />
+                                      {viewsTxt}
+                                    </span>
+                                  )}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => pickEpisodeForCutting(item)}
+                                  className="px-2 py-0.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-semibold cursor-pointer shrink-0"
+                                >
+                                  Cortar este
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Bloco 2: Formato & Opções Rápidas */}
@@ -438,7 +617,7 @@ export default function PipelinePage({
               {PRESET_LIST.map((item) => (
                 <button
                   key={item.id}
-                  onClick={() => setPreset(item.id)}
+                  onClick={() => selectPresetSmart(item.id)}
                   className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
                     preset === item.id
                       ? 'bg-violet-500/15 border-violet-500 text-zinc-100'
