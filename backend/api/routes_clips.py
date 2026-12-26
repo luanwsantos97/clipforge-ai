@@ -198,6 +198,7 @@ def update_clip_subtitles(clip_id: str, req: UpdateSubtitlesRequest) -> dict[str
             updated_segments=[s.model_dump() for s in req.segments],
             studio_override=req.studio,
             brand_override=settings.get("brand"),
+            burn=req.burn,
         )
         updated["video_url"] = f"/api/clips/{clip_id}/video"
         updated["thumb_url"] = f"/api/clips/{clip_id}/thumb" if (CLIPS_DIR / f"{clip_id}.jpg").exists() else None

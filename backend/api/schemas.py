@@ -114,6 +114,7 @@ class SubtitleSegmentIn(BaseModel):
 class UpdateSubtitlesRequest(BaseModel):
     segments: list[SubtitleSegmentIn]
     studio: dict[str, Any] | None = None
+    burn: bool = Field(default=True, description="Se False, apenas salva o rascunho das legendas sem re-renderizar o vídeo")
 
 
 class ReprocessClipRequest(BaseModel):

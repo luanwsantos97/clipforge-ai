@@ -13,9 +13,11 @@ import {
   Flame,
   CalendarClock,
   Mic,
+  Captions,
 } from 'lucide-react'
 import { api } from '../api/client'
 import PageGuideBanner from '../components/PageGuideBanner'
+import SubtitleEditorModal from '../components/SubtitleEditorModal'
 
 export default function GalleryPage({ notify, onScheduleClip }) {
   const [clips, setClips] = useState([])
@@ -38,6 +40,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
   const [editTrimSides, setEditTrimSides] = useState(0)
   const [editResetAutoCrop, setEditResetAutoCrop] = useState(false)
   const [kitClip, setKitClip] = useState(null)
+  const [subtitleClip, setSubtitleClip] = useState(null)
   const [editSegments, setEditSegments] = useState([])
   const [transcribing, setTranscribing] = useState(false)
   const [transcribeLang, setTranscribeLang] = useState('auto')
@@ -395,16 +398,19 @@ export default function GalleryPage({ notify, onScheduleClip }) {
                   <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/80">
                     <button
                       onClick={() => openEditor(clip)}
-                      disabled={!clip.has_review_base}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-xs font-medium cursor-pointer"
-                      title={
-                        clip.has_review_base
-                          ? 'Editar texto do card, enquadramento ou legendas e reprocessar'
-                          : 'Base de revisão removida do cache'
-                      }
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium cursor-pointer"
+                      title="Editar texto do card, enquadramento ou reprocessar"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       Editar
+                    </button>
+                    <button
+                      onClick={() => setSubtitleClip(clip)}
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-medium cursor-pointer"
+                      title="Gerar, revisar e sincronizar legendas com o vídeo (estilo YouTube Studio)"
+                    >
+                      <Captions className="w-3.5 h-3.5" />
+                      Legendas
                     </button>
                     {(clip.publish_kit || clip.viral_caption) && (
                       <button
@@ -446,6 +452,21 @@ export default function GalleryPage({ notify, onScheduleClip }) {
             )
           })}
         </div>
+      )}
+
+      {/* Modal Editor de Legendas Sincronizado (estilo YouTube Studio) */}
+      {subtitleClip && (
+        <SubtitleEditorModal
+          clip={subtitleClip}
+          cacheBuster={cacheBuster}
+          onClose={() => setSubtitleClip(null)}
+          onClipUpdated={(updatedClip, wasBurned) => {
+            setClips((prev) => prev.map((c) => (c.id === updatedClip.id ? updatedClip : c)))
+            setSubtitleClip(updatedClip)
+            if (wasBurned) setCacheBuster(Date.now())
+          }}
+          notify={notify}
+        />
       )}
 
       {/* Modal Kit de Publicação & Descrição Viral */}

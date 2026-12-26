@@ -111,11 +111,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  updateClipSubtitles: (clipId, segments, studio = null) =>
+  updateClipSubtitles: (clipId, segments, studio = null, burn = true) =>
     request(`/api/clips/${clipId}/subtitles`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ segments, studio }),
+      body: JSON.stringify({ segments, studio, burn }),
     }),
   reprocessClip: (clipId, payload) =>
     request(`/api/clips/${clipId}/reprocess`, {

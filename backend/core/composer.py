@@ -450,21 +450,46 @@ def rerender_clip_subtitles(
     updated_segments: list[dict[str, Any]],
     studio_override: dict[str, Any] | None = None,
     brand_override: dict[str, Any] | None = None,
+    burn: bool = True,
     on_log: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     meta_path = CLIPS_DIR / f"{clip_id}.json"
     review_dir = CACHE_DIR / "review" / clip_id
+    review_dir.mkdir(parents=True, exist_ok=True)
     base_video = review_dir / "base.mp4"
+    rendered_mp4 = CLIPS_DIR / f"{clip_id}.mp4"
 
     if not meta_path.exists():
         raise FileNotFoundError(f"Corte não encontrado: {clip_id}")
-    if not base_video.exists():
-        raise FileNotFoundError("Base de revisão não encontrada em cache. Não é possível re-renderizar.")
 
     record = json.loads(meta_path.read_text(encoding="utf-8"))
-    studio_cfg = studio_override or record.get("studio", {})
+    studio_cfg = dict(record.get("studio") or {})
+    if isinstance(studio_override, dict):
+        studio_cfg.update(studio_override)
     brand_cfg = brand_override or record.get("brand", {})
 
+    # Ordena falas cronologicamente e garante IDs limpos
+    cleaned_segs = sorted(
+        [dict(s) for s in (updated_segments or []) if str(s.get("text", "")).strip()],
+        key=lambda s: (float(s.get("start", 0.0)), float(s.get("end", 0.0))),
+    )
+    for idx, seg in enumerate(cleaned_segs, start=1):
+        seg["id"] = idx
+
+    if not burn:
+        record["segments"] = cleaned_segs
+        record["studio"] = studio_cfg
+        record["updated_at"] = datetime.now(timezone.utc).isoformat()
+        meta_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        return record
+
+    if not base_video.exists():
+        if rendered_mp4.exists():
+            shutil.copy2(rendered_mp4, base_video)
+        else:
+            raise FileNotFoundError("Base de revisão não encontrada em cache. Não é possível re-renderizar.")
+
+    studio_cfg["subtitle_enabled"] = bool(cleaned_segs)
     out_video = CLIPS_DIR / f"{clip_id}.mp4"
     thumb_path = CLIPS_DIR / f"{clip_id}.jpg"
 
@@ -472,7 +497,7 @@ def rerender_clip_subtitles(
         base_video=base_video,
         out_video=out_video,
         thumb_path=thumb_path,
-        segments=updated_segments,
+        segments=cleaned_segs,
         studio_cfg=studio_cfg,
         brand_cfg=brand_cfg,
         work_dir=review_dir,
@@ -481,7 +506,7 @@ def rerender_clip_subtitles(
         source_crop_box=record.get("source_crop_box"),
     )
 
-    record["segments"] = updated_segments
+    record["segments"] = cleaned_segs
     record["studio"] = studio_cfg
     record["brand"] = brand_cfg
     record["encoder"] = encoder_used

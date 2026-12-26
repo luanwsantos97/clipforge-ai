@@ -183,7 +183,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     lines: list[str] = [header.rstrip("\n")]
 
-    for seg in segments:
+    ordered_segments = sorted(
+        segments,
+        key=lambda s: (float(s.get("start", 0.0)), float(s.get("end", 0.0))),
+    )
+
+    for seg in ordered_segments:
         raw_text = str(seg.get("text", "")).strip()
         if not raw_text:
             continue
@@ -199,8 +204,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         words = seg.get("words") or []
         original_joined = " ".join(str(w.get("word", "")).strip() for w in words)
-        if not words or original_joined.lower() != raw_text.lower():
-            words = estimate_word_timings(seg)
+        timing_changed = bool(
+            words
+            and (
+                abs(float(words[0].get("start", seg_start)) - seg_start) > 0.08
+                or abs(float(words[-1].get("end", seg_end)) - seg_end) > 0.08
+            )
+        )
+        if not words or original_joined.lower() != raw_text.lower() or timing_changed:
+            words = estimate_word_timings({"start": seg_start, "end": seg_end, "text": raw_text})
 
         for active_idx, active_word in enumerate(words):
             w_start = max(seg_start, float(active_word["start"]))
