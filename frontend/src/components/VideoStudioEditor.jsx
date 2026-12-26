@@ -4,7 +4,6 @@ import {
   Play,
   Pause,
   RotateCcw,
-  Save,
   CopyPlus,
   Loader2,
   RefreshCw,
@@ -13,7 +12,6 @@ import {
   FlipHorizontal2,
   Volume2,
   VolumeX,
-  Gauge,
   Sun,
   LayoutTemplate,
   Music,
@@ -21,9 +19,12 @@ import {
   Upload,
   Trash2,
   ShieldCheck,
+  Captions,
+  Search,
 } from 'lucide-react'
 import { api } from '../api/client'
 import MusicLibraryModal from './MusicLibraryModal'
+import SubtitleEditorModal from './SubtitleEditorModal'
 
 const COLOR_PRESETS = [
   { id: 'none', label: 'Original', css: '' },
@@ -34,7 +35,7 @@ const COLOR_PRESETS = [
   { id: 'bw', label: 'Preto & Branco', css: 'grayscale(1) contrast(1.15)' },
 ]
 
-const SPEED_OPTIONS = [0.75, 1.0, 1.15, 1.25, 1.5]
+const SPEED_OPTIONS = [0.75, 1.0, 1.05, 1.15, 1.25, 1.5]
 
 function formatSec(sec) {
   const s = Math.max(0, Number(sec) || 0)
@@ -50,10 +51,13 @@ function getClipLabel(clip) {
 
 export default function VideoStudioEditor({ notify }) {
   const [clips, setClips] = useState([])
+  const [clipSearch, setClipSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [selectedId, setSelectedId] = useState(null)
   const [cacheBust, setCacheBust] = useState(Date.now())
   const [applying, setApplying] = useState(false)
+  const [toolTab, setToolTab] = useState('visual') // visual | audio | voice | subtitles | card
+  const [subtitleModalOpen, setSubtitleModalOpen] = useState(false)
 
   // Controles do player e corte
   const videoRef = useRef(null)
@@ -94,6 +98,7 @@ export default function VideoStudioEditor({ notify }) {
 
   // Card da página e enquadramento
   const [useTemplate, setUseTemplate] = useState(true)
+  const [cardTheme, setCardTheme] = useState('')
   const [headerText, setHeaderText] = useState('')
   const [textAlign, setTextAlign] = useState('center')
   const [fontSize, setFontSize] = useState(56)
@@ -104,24 +109,19 @@ export default function VideoStudioEditor({ notify }) {
   const [resetAutoCrop, setResetAutoCrop] = useState(false)
   const [subtitleEnabled, setSubtitleEnabled] = useState(false)
   const [transcribingSubs, setTranscribingSubs] = useState(false)
-  const [transcribeLang, setTranscribeLang] = useState('auto')
+  const [transcribeLang, setTranscribeLang] = useState('pt')
 
-  const loadClips = async (keepSelectedId = null) => {
+  const loadClips = async (keepId = null) => {
     setLoading(true)
     try {
       const res = await api.listClips()
       const list = res.clips || []
       setClips(list)
-      const desired =
-        keepSelectedId && list.some((c) => c.id === keepSelectedId)
-          ? keepSelectedId
-          : selectedId && list.some((c) => c.id === selectedId)
-          ? selectedId
-          : list[0]?.id || null
-      if (desired) {
-        const chosen = list.find((c) => c.id === desired)
-        setSelectedId(desired)
-        if (chosen) hydrateFromClip(chosen)
+      if (list.length > 0) {
+        const desired = keepId || selectedId || list[0].id
+        const chosen = list.find((c) => c.id === desired) || list[0]
+        setSelectedId(chosen.id)
+        hydrateFromClip(chosen)
       }
     } catch (err) {
       notify(err.message, 'error')
@@ -156,6 +156,7 @@ export default function VideoStudioEditor({ notify }) {
     setTtsPreviewUrl(null)
 
     setUseTemplate(Boolean(clip.page_template))
+    setCardTheme(clip.page_template?.card_theme || '')
     setHeaderText(clip.page_template?.header_text || '')
     setTextAlign(clip.page_template?.text_align || 'center')
     setFontSize(Number(clip.page_template?.font_size || 56))
@@ -229,12 +230,17 @@ export default function VideoStudioEditor({ notify }) {
     [clips, selectedId]
   )
 
+  const filteredClips = useMemo(() => {
+    const q = clipSearch.trim().toLowerCase()
+    if (!q) return clips
+    return clips.filter((c) => getClipLabel(c).toLowerCase().includes(q))
+  }, [clips, clipSearch])
+
   const selectClip = (clip) => {
     setSelectedId(clip.id)
     hydrateFromClip(clip)
   }
 
-  // Sincroniza velocidade e volume ao vivo no player HTML5 para pré-visualização instantânea
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
@@ -243,7 +249,7 @@ export default function VideoStudioEditor({ notify }) {
       el.volume = Math.min(1, Math.max(0, volume))
       el.muted = volume === 0
     } catch {
-      // ignora se navegador bloquear antes de interação
+      // ignora
     }
   }, [speed, volume, selectedId])
 
@@ -336,6 +342,8 @@ export default function VideoStudioEditor({ notify }) {
     setTtsPreviewUrl(null)
     setTrimTopPct(0)
     setTrimBottomPct(0)
+    setTrimSidesPct(0)
+    setResetAutoCrop(false)
     notify('Ajustes restaurados para o padrão original.')
   }
 
@@ -364,6 +372,7 @@ export default function VideoStudioEditor({ notify }) {
         narration_volume: Number(narrationVol),
         narration_sync_subtitles: Boolean(narrationText.trim() && narrationSyncSubs),
         apply_page_template: useTemplate,
+        card_theme: cardTheme || null,
         header_text: headerText,
         text_align: textAlign,
         font_size: Number(fontSize),
@@ -395,6 +404,13 @@ export default function VideoStudioEditor({ notify }) {
   const endPct = Math.min(100, (trimEnd / Math.max(0.5, videoDuration)) * 100)
   const curPct = Math.min(100, (currentTime / Math.max(0.5, videoDuration)) * 100)
 
+  const hasVisualEdits =
+    colorPreset !== 'none' || flipH || Math.abs(speed - 1.0) > 0.01 || fadeIn > 0 || fadeOut > 0 || Math.abs(brightness) > 0.01 || Math.abs(contrast - 1.0) > 0.01 || Math.abs(saturation - 1.0) > 0.01
+  const hasAudioEdits = Boolean(bgMusicFile) || Math.abs(volume - 1.0) > 0.01 || replaceOrigAudio
+  const hasVoiceEdits = Boolean(narrationText.trim())
+  const hasSubEdits = subtitleEnabled || (selectedClip?.segments?.length || 0) > 0
+  const hasCardEdits = useTemplate || trimTopPct > 0 || trimBottomPct > 0 || trimSidesPct > 0
+
   if (loading && clips.length === 0) {
     return (
       <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 py-16 text-center text-sm text-zinc-400">
@@ -410,46 +426,70 @@ export default function VideoStudioEditor({ notify }) {
         <Film className="w-8 h-8 text-zinc-600 mx-auto" />
         <p className="text-zinc-200 font-medium text-sm">Nenhum vídeo na Biblioteca para editar ainda</p>
         <p className="text-xs text-zinc-500">
-          Adapte ou gere um vídeo em <strong>1. Radar Viral</strong> ou <strong>2. Criar Vídeo</strong> e volte aqui para cortar e editar.
+          Gere um corte, baixe um vídeo ou crie uma Série IA e volte aqui para editar.
         </p>
       </div>
     )
   }
 
+  const TOOL_TABS = [
+    { id: 'visual', label: 'Visual & Ritmo', icon: Sun, activeDot: hasVisualEdits },
+    { id: 'audio', label: 'Áudio & Música', icon: Music, activeDot: hasAudioEdits },
+    { id: 'voice', label: 'Narração IA', icon: Mic, activeDot: hasVoiceEdits },
+    { id: 'subtitles', label: 'Legendas', icon: Captions, activeDot: hasSubEdits },
+    { id: 'card', label: 'Card & Recorte', icon: LayoutTemplate, activeDot: hasCardEdits },
+  ]
+
   return (
-    <div className="space-y-5">
-      {/* Faixa de seleção rápida de vídeos da Biblioteca */}
-      <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+    <div className="space-y-4">
+      {/* 1. Seletor Compacto de Vídeo da Biblioteca */}
+      <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
             <Film className="w-4 h-4 text-violet-400" />
-            Escolha o vídeo da Biblioteca que deseja editar ({clips.length})
+            Vídeos da Biblioteca ({clips.length})
           </div>
-          <button
-            type="button"
-            onClick={() => loadClips(selectedId)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300 cursor-pointer"
-          >
-            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-            Atualizar
-          </button>
+          <div className="flex items-center gap-2">
+            {clips.length > 4 && (
+              <div className="relative">
+                <Search className="w-3 h-3 text-zinc-500 absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={clipSearch}
+                  onChange={(e) => setClipSearch(e.target.value)}
+                  placeholder="Filtrar vídeo..."
+                  className="bg-zinc-950 border border-zinc-800 rounded-lg pl-7 pr-2.5 py-1 text-[11px] text-zinc-200 w-40 focus:outline-none focus:border-violet-500"
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => loadClips(selectedId)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300 cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+              Atualizar
+            </button>
+          </div>
         </div>
-        <div className="flex gap-2.5 overflow-x-auto pb-1">
-          {clips.map((c) => {
+
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {filteredClips.map((c) => {
             const active = c.id === selectedId
             const label = getClipLabel(c)
+            const segCount = c.segments?.length || 0
             return (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => selectClip(c)}
-                className={`flex items-center gap-2.5 p-2 rounded-xl border text-left shrink-0 w-60 cursor-pointer transition-all ${
+                className={`flex items-center gap-2 p-1.5 pr-3 rounded-xl border text-left shrink-0 w-52 cursor-pointer transition-all ${
                   active
                     ? 'bg-violet-600/20 border-violet-500 ring-1 ring-violet-500/40'
                     : 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-700'
                 }`}
               >
-                <div className="w-10 h-16 rounded-lg overflow-hidden bg-black border border-zinc-800 shrink-0">
+                <div className="w-9 h-14 rounded-lg overflow-hidden bg-black border border-zinc-800 shrink-0">
                   {c.thumb_url ? (
                     <img
                       src={`${c.thumb_url}?t=${cacheBust}`}
@@ -458,15 +498,22 @@ export default function VideoStudioEditor({ notify }) {
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                      <Film className="w-4 h-4" />
+                      <Film className="w-3.5 h-3.5" />
                     </div>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-zinc-100 line-clamp-2 leading-snug">
+                  <div className="text-[11px] font-semibold text-zinc-100 line-clamp-2 leading-tight">
                     {label}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">{c.duration}s</div>
+                  <div className="text-[10px] text-zinc-400 mt-1 flex items-center gap-1.5">
+                    <span>{c.duration}s</span>
+                    {segCount > 0 && (
+                      <span className="px-1 py-0.2 rounded bg-sky-950/80 border border-sky-700/40 text-sky-300 text-[9px]">
+                        {segCount} falas
+                      </span>
+                    )}
+                  </div>
                 </div>
               </button>
             )
@@ -474,12 +521,12 @@ export default function VideoStudioEditor({ notify }) {
         </div>
       </div>
 
-      {/* Área principal do Editor: Player + Timeline (esquerda) | Ferramentas (direita) */}
+      {/* 2. Workspace Lado-a-Lado: Player Fixo + Corte + Ações (esquerda) | Inspetor com 5 Abas Limpas (direita) */}
       {selectedClip && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* Esquerda: Player com preview CSS ao vivo + Timeline de Corte */}
-          <div className="xl:col-span-5 rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-4">
-            <div className="relative rounded-xl overflow-hidden bg-black border border-zinc-800 aspect-[9/16] max-h-[460px] mx-auto flex items-center justify-center">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* ESQUERDA (STICKY): Player + Timeline de Corte + Ações Sempre Visíveis */}
+          <div className="xl:col-span-5 xl:sticky xl:top-4 rounded-2xl bg-zinc-900/75 border border-zinc-800 p-4 space-y-3.5">
+            <div className="relative rounded-xl overflow-hidden bg-black border border-zinc-800 aspect-[9/16] max-h-[410px] mx-auto flex items-center justify-center">
               <video
                 ref={videoRef}
                 key={`${selectedClip.id}_${cacheBust}`}
@@ -497,26 +544,25 @@ export default function VideoStudioEditor({ notify }) {
                 className="w-full h-full object-contain transition-all"
               />
               {(colorPreset !== 'none' || flipH || speed !== 1.0) && (
-                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/75 border border-violet-500/40 text-[10px] font-semibold text-violet-200 pointer-events-none">
-                  Preview ao vivo · {speed}x {flipH ? '· Espelhado' : ''}
+                <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/80 border border-violet-500/40 text-[10px] font-semibold text-violet-200 pointer-events-none">
+                  Preview · {speed}x {flipH ? '· Espelhado' : ''}
                 </div>
               )}
             </div>
 
-            {/* Timeline visual de corte Início / Fim */}
-            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3.5 space-y-3">
+            {/* Timeline de Corte Início / Fim */}
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
                   <Scissors className="w-3.5 h-3.5 text-violet-400" />
-                  Corte do Vídeo (Início e Fim)
+                  Corte (Início / Fim)
                 </span>
                 <span className="font-mono text-[11px] text-violet-300">
                   Final: {formatSec(resultingDuration)}
                 </span>
               </div>
 
-              {/* Barra visual do trecho selecionado */}
-              <div className="relative h-3 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="relative h-2.5 rounded-full bg-zinc-800 overflow-hidden">
                 <div
                   style={{ left: `${startPct}%`, width: `${Math.max(1, endPct - startPct)}%` }}
                   className="absolute top-0 bottom-0 bg-gradient-to-r from-violet-600 to-fuchsia-500 rounded-full"
@@ -529,7 +575,7 @@ export default function VideoStudioEditor({ notify }) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
+                  <label className="block text-[10px] text-zinc-400 mb-0.5">
                     Início: <strong className="text-zinc-200">{formatSec(trimStart)}</strong>
                   </label>
                   <input
@@ -547,7 +593,7 @@ export default function VideoStudioEditor({ notify }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
+                  <label className="block text-[10px] text-zinc-400 mb-0.5">
                     Fim: <strong className="text-zinc-200">{formatSec(trimEnd)}</strong>
                   </label>
                   <input
@@ -566,11 +612,11 @@ export default function VideoStudioEditor({ notify }) {
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={togglePlay}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium cursor-pointer"
                 >
                   {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                   {isPlaying ? 'Pausar' : 'Play'}
@@ -578,636 +624,739 @@ export default function VideoStudioEditor({ notify }) {
                 <button
                   type="button"
                   onClick={markStartHere}
-                  className="px-2.5 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-[11px] font-semibold cursor-pointer"
+                  className="px-2 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold cursor-pointer"
                 >
-                  [ Marcar Início ({formatSec(currentTime)})
+                  [ Início ({formatSec(currentTime)})
                 </button>
                 <button
                   type="button"
                   onClick={markEndHere}
-                  className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-semibold cursor-pointer"
+                  className="px-2 py-1 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-500/40 text-fuchsia-200 text-[10px] font-semibold cursor-pointer"
                 >
-                  Marcar Fim ({formatSec(currentTime)}) ]
+                  Fim ({formatSec(currentTime)}) ]
                 </button>
                 <button
                   type="button"
                   onClick={handlePlayCut}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold cursor-pointer ml-auto"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold cursor-pointer ml-auto"
                 >
                   <Play className="w-3 h-3" />
-                  Testar Corte
+                  Testar
                 </button>
+              </div>
+            </div>
+
+            {/* Ações Finais Sempre Visíveis (sem precisar rolar!) */}
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleApplyEdit(false)}
+                  disabled={applying}
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer shadow-lg shadow-violet-600/20"
+                >
+                  {applying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  {applying ? 'Renderizando...' : 'Aplicar no Vídeo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyEdit(true)}
+                  disabled={applying}
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 disabled:opacity-40 border border-sky-500/40 text-sky-200 text-xs font-semibold cursor-pointer"
+                >
+                  <CopyPlus className="w-3.5 h-3.5" />
+                  Salvar Cópia
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[11px]">
+                <button
+                  type="button"
+                  onClick={resetEdits}
+                  disabled={applying}
+                  className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Restaurar ajustes
+                </button>
+                <span className="inline-flex items-center gap-1 text-emerald-400/90 text-[10px]">
+                  <ShieldCheck className="w-3 h-3" />
+                  Metadados limpos
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Direita: Controles simples e úteis de edição */}
-          <div className="xl:col-span-7 space-y-4">
-            {/* 1. Velocidade, Espelhamento, Fade e Volume */}
-            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-4">
-              <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
-                <Gauge className="w-4 h-4 text-violet-400" />
-                Ritmo, Áudio e Transições
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1.5">Velocidade do vídeo</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SPEED_OPTIONS.map((sp) => (
-                      <button
-                        key={sp}
-                        type="button"
-                        onClick={() => setSpeed(sp)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                          Math.abs(speed - sp) < 0.01
-                            ? 'bg-violet-600 border-violet-400 text-white'
-                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+          {/* DIREITA: Painel Limpo Organizado em 5 Abas */}
+          <div className="xl:col-span-7 rounded-2xl bg-zinc-900/75 border border-zinc-800 overflow-hidden">
+            {/* Barra de Abas das Ferramentas */}
+            <div className="p-2 border-b border-zinc-800 bg-zinc-950/70 grid grid-cols-2 sm:grid-cols-5 gap-1">
+              {TOOL_TABS.map((t) => {
+                const Icon = t.icon
+                const isAct = toolTab === t.id
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setToolTab(t.id)}
+                    className={`relative flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                      isAct
+                        ? 'bg-violet-600 text-white shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.label}</span>
+                    {t.activeDot && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          isAct ? 'bg-emerald-300' : 'bg-emerald-400'
                         }`}
-                      >
-                        {sp}x
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs text-zinc-400 flex items-center gap-1.5">
-                      {volume === 0 ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
-                      Volume ({Math.round(volume * 100)}%)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setVolume(volume === 0 ? 1.0 : 0)}
-                      className="text-[11px] text-zinc-400 hover:text-zinc-200 underline cursor-pointer"
-                    >
-                      {volume === 0 ? 'Reativar som' : 'Deixar mudo'}
-                    </button>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={2}
-                    step={0.05}
-                    value={volume}
-                    onChange={(e) => setVolume(Number(e.target.value))}
-                    className="w-full accent-emerald-500 mt-1"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setFlipH(!flipH)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                    flipH
-                      ? 'bg-violet-600/20 border-violet-500 text-violet-200'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <FlipHorizontal2 className="w-3.5 h-3.5" />
-                  Espelhar vídeo {flipH ? '(Ativo)' : ''}
-                </button>
-
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setFadeIn(fadeIn > 0 ? 0 : 3.0)}
-                    title="Entrada suave de vídeo e áudio nos primeiros segundos"
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                      fadeIn > 0
-                        ? 'bg-sky-600/20 border-sky-500 text-sky-200'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    Fade In suave {fadeIn > 0 ? `(${fadeIn}s)` : ''}
-                  </button>
-                  {fadeIn > 0 && (
-                    <select
-                      value={fadeIn}
-                      onChange={(e) => setFadeIn(Number(e.target.value))}
-                      title="Duração do Fade In no início do vídeo"
-                      className="bg-zinc-950 border border-sky-500/50 rounded-lg px-1.5 py-1 text-[11px] text-sky-200 cursor-pointer"
-                    >
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <option key={s} value={s}>{s}s</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setFadeOut(fadeOut > 0 ? 0 : 3.0)}
-                    title="Saída suave de vídeo e música começando nos últimos 3 segundos do vídeo"
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                      fadeOut > 0
-                        ? 'bg-sky-600/20 border-sky-500 text-sky-200'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    Fade Out suave {fadeOut > 0 ? `(últimos ${fadeOut}s)` : ''}
-                  </button>
-                  {fadeOut > 0 && (
-                    <select
-                      value={fadeOut}
-                      onChange={(e) => setFadeOut(Number(e.target.value))}
-                      title="Começar o Fade Out quantos segundos antes do fim"
-                      className="bg-zinc-950 border border-sky-500/50 rounded-lg px-1.5 py-1 text-[11px] text-sky-200 cursor-pointer"
-                    >
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <option key={s} value={s}>{s}s</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Filtros Visuais e Cor */}
-            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3.5">
-              <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
-                <Sun className="w-4 h-4 text-amber-400" />
-                Visual e Filtros de Cor
-              </h3>
-
-              <div className="flex flex-wrap gap-1.5">
-                {COLOR_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setColorPreset(p.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                      colorPreset === p.id
-                        ? 'bg-amber-500/20 border-amber-400 text-amber-100'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Brilho ({brightness >= 0 ? `+${Math.round(brightness * 100)}` : Math.round(brightness * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={-0.25}
-                    max={0.25}
-                    step={0.02}
-                    value={brightness}
-                    onChange={(e) => setBrightness(Number(e.target.value))}
-                    className="w-full accent-amber-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Contraste ({Math.round(contrast * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0.7}
-                    max={1.5}
-                    step={0.05}
-                    value={contrast}
-                    onChange={(e) => setContrast(Number(e.target.value))}
-                    className="w-full accent-amber-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Saturação ({Math.round(saturation * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1.8}
-                    step={0.05}
-                    value={saturation}
-                    onChange={(e) => setSaturation(Number(e.target.value))}
-                    className="w-full accent-amber-400"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Música de Fundo Livre (Sem Copyright) */}
-            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
-                  <Music className="w-4 h-4 text-emerald-400" />
-                  Música de Fundo Livre (Sem Copyright)
-                </h3>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setMusicLibraryOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-xs font-semibold shadow-sm cursor-pointer"
-                  >
-                    <Music className="w-3.5 h-3.5" />
-                    Biblioteca &amp; Em Alta
-                  </button>
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer">
-                    {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                    {uploadingAudio ? 'Enviando...' : 'Subir MP3 / WAV'}
-                    <input
-                      type="file"
-                      accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
-                      onChange={handleUploadAudio}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                <div className="sm:col-span-7 flex items-center gap-1.5">
-                  <select
-                    value={bgMusicFile}
-                    onChange={(e) => setBgMusicFile(e.target.value)}
-                    className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
-                  >
-                    <option value="">Sem música extra (manter original)</option>
-                    {audioTracks.map((t) => (
-                      <option key={t.filename} value={t.filename}>
-                        {t.filename} ({t.size_kb} KB)
-                      </option>
-                    ))}
-                  </select>
-                  {bgMusicFile && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAudio(bgMusicFile)}
-                      title="Excluir esta trilha do Estúdio"
-                      className="p-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 text-red-300 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-                <div className="sm:col-span-5">
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Volume da trilha ({Math.round(bgMusicVol * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0.05}
-                    max={1.4}
-                    step={0.05}
-                    value={bgMusicVol}
-                    onChange={(e) => setBgMusicVol(Number(e.target.value))}
-                    className="w-full accent-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={replaceOrigAudio}
-                  onChange={(e) => setReplaceOrigAudio(e.target.checked)}
-                  className="accent-emerald-500"
-                />
-                Substituir completamente o áudio original do vídeo (ideal para remover música com direitos autorais!)
-              </label>
-              {bgMusicFile && !bgMusicFile.startsWith('synth:') && (
-                <audio
-                  controls
-                  src={`/api/clips/studio/audio-tracks/${encodeURIComponent(bgMusicFile)}`}
-                  className="w-full h-8"
-                />
-              )}
-            </div>
-
-            {/* 4. Gerador de Narração (Voz IA Neural Gratuita) */}
-            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
-                  <Mic className="w-4 h-4 text-fuchsia-400" />
-                  Narração por Voz IA (Grátis + Legenda Sincronizada)
-                </h3>
-                <button
-                  type="button"
-                  onClick={handlePreviewTts}
-                  disabled={previewingTts || !narrationText.trim()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/30 disabled:opacity-40 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-semibold cursor-pointer"
-                >
-                  {previewingTts ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                  Ouvir Prévia da Voz
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                <select
-                  value={narrationVoice}
-                  onChange={(e) => setNarrationVoice(e.target.value)}
-                  className="sm:col-span-6 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
-                >
-                  {(ttsVoices.length > 0
-                    ? ttsVoices
-                    : [
-                        { id: 'pt-BR-AntonioNeural', label: 'Antônio (PT-BR · Masculina)' },
-                        { id: 'pt-BR-FranciscaNeural', label: 'Francisca (PT-BR · Feminina)' },
-                      ]
-                  ).map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={narrationRate}
-                  onChange={(e) => setNarrationRate(e.target.value)}
-                  className="sm:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  <option value="-10%">Mais devagar (-10%)</option>
-                  <option value="+0%">Ritmo normal</option>
-                  <option value="+10%">Dinâmico (+10%)</option>
-                  <option value="+20%">Rápido (+20%)</option>
-                </select>
-                <div className="sm:col-span-3 flex flex-col justify-center">
-                  <label className="text-[10px] text-zinc-400">Vol. Voz ({Math.round(narrationVol * 100)}%)</label>
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={1.8}
-                    step={0.05}
-                    value={narrationVol}
-                    onChange={(e) => setNarrationVol(Number(e.target.value))}
-                    className="w-full accent-fuchsia-500"
-                  />
-                </div>
-              </div>
-
-              <textarea
-                rows={3}
-                value={narrationText}
-                onChange={(e) => setNarrationText(e.target.value)}
-                placeholder="Digite o roteiro, passo a passo da receita ou curiosidade para a Voz IA narrar por cima do vídeo (deixe vazio se não quiser narração)..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-fuchsia-500"
-              />
-
-              {ttsPreviewUrl && (
-                <audio controls src={ttsPreviewUrl} className="w-full h-9" />
-              )}
-
-              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={narrationSyncSubs}
-                  onChange={(e) => setNarrationSyncSubs(e.target.checked)}
-                  className="accent-fuchsia-500"
-                />
-                Gerar e queimar legendas sincronizadas palavra por palavra a partir desta narração
-              </label>
-            </div>
-
-            {/* 5. Texto do Card & Enquadramento */}
-            <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold flex items-center gap-2 text-zinc-100">
-                  <LayoutTemplate className="w-4 h-4 text-violet-400" />
-                  Card da Página & Enquadramento
-                </h3>
-                <div className="flex items-center gap-3 text-xs">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={useTemplate}
-                      onChange={(e) => setUseTemplate(e.target.checked)}
-                      className="accent-violet-500"
-                    />
-                    Template da Página
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={subtitleEnabled}
-                      onChange={(e) => setSubtitleEnabled(e.target.checked)}
-                      className="accent-violet-500"
-                    />
-                    Legendas Faladas
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5">
-                <div className="text-[11px] text-zinc-300 flex items-center gap-1.5">
-                  <Mic className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  <span>
-                    {(selectedClip?.segments?.length || 0) > 0
-                      ? `${selectedClip.segments.length} fala(s) transcrita(s) prontas para legendar`
-                      : 'Sem transcrição ainda — ao marcar "Legendas Faladas" ou clicar ao lado, o Whisper lê o áudio agora!'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={transcribeLang}
-                    onChange={(e) => setTranscribeLang(e.target.value)}
-                    disabled={transcribingSubs || applying}
-                    className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-200"
-                  >
-                    <option value="auto">Auto</option>
-                    <option value="pt">PT-BR</option>
-                    <option value="en">EN</option>
-                    <option value="es">ES</option>
-                  </select>
-                  <button
-                    type="button"
-                    disabled={transcribingSubs || applying || !selectedClip}
-                    onClick={async () => {
-                      if (!selectedClip) return
-                      setTranscribingSubs(true)
-                      try {
-                        const res = await api.transcribeClip(selectedClip.id, {
-                          language: transcribeLang === 'auto' ? null : transcribeLang,
-                          burn_subtitles: true,
-                        })
-                        setSubtitleEnabled(true)
-                        await loadClips(selectedClip.id)
-                        notify(`${res.count || 0} fala(s) lidas do áudio e legendas queimadas no vídeo!`)
-                      } catch (err) {
-                        notify(err.message, 'error')
-                      } finally {
-                        setTranscribingSubs(false)
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-600/25 hover:bg-violet-600/35 border border-violet-500/50 text-violet-100 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
-                  >
-                    {transcribingSubs ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                    {transcribingSubs ? 'Lendo áudio...' : 'Ler Áudio & Queimar Legendas'}
-                  </button>
-                </div>
-              </div>
-
-              {useTemplate && (
-                <>
-                  <textarea
-                    rows={2}
-                    value={headerText}
-                    onChange={(e) => setHeaderText(e.target.value)}
-                    placeholder="Texto / headline acima do vídeo no card 9:16..."
-                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
-                  />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] text-zinc-400 mb-1">Alinhamento</label>
-                      <select
-                        value={textAlign}
-                        onChange={(e) => setTextAlign(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
-                      >
-                        <option value="center">Centralizado</option>
-                        <option value="left">Esquerda</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-zinc-400 mb-1">
-                        Tamanho da fonte ({fontSize}px)
-                      </label>
-                      <input
-                        type="range"
-                        min={42}
-                        max={72}
-                        step={2}
-                        value={fontSize}
-                        onChange={(e) => setFontSize(Number(e.target.value))}
-                        className="w-full accent-violet-500 mt-1"
                       />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-zinc-400 mb-1">
-                      Enquadramento do Vídeo no Card
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Conteúdo da Aba Selecionada */}
+            <div className="p-5 space-y-5">
+              {/* ABA 1: VISUAL & RITMO */}
+              {toolTab === 'visual' && (
+                <>
+                  <div className="space-y-2.5">
+                    <label className="block text-xs font-semibold text-zinc-200">
+                      Velocidade e Transições
                     </label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { id: 'fit_width', label: '📐 Sem Corte Lateral' },
-                        { id: 'contain', label: '🖼️ Inteiro (0% Corte)' },
-                        { id: 'fill', label: '🔍 Zoom Preencher' },
-                      ].map((opt) => (
+                    <div className="flex flex-wrap gap-1.5">
+                      {SPEED_OPTIONS.map((sp) => (
                         <button
-                          key={opt.id}
+                          key={sp}
                           type="button"
-                          onClick={() => setVideoFit(opt.id)}
-                          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer transition-all ${
-                            videoFit === opt.id
-                              ? 'bg-violet-600/20 border-violet-500 text-violet-100'
+                          onClick={() => setSpeed(sp)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                            Math.abs(speed - sp) < 0.01
+                              ? 'bg-violet-600 border-violet-400 text-white'
                               : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                           }`}
                         >
-                          {opt.label}
+                          {sp}x
                         </button>
                       ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setFlipH(!flipH)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                          flipH
+                            ? 'bg-violet-600/20 border-violet-500 text-violet-200'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <FlipHorizontal2 className="w-3.5 h-3.5" />
+                        Espelhar vídeo {flipH ? '(Ativo)' : ''}
+                      </button>
+
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setFadeIn(fadeIn > 0 ? 0 : 3.0)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                            fadeIn > 0
+                              ? 'bg-sky-600/20 border-sky-500 text-sky-200'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          Fade In {fadeIn > 0 ? `(${fadeIn}s)` : ''}
+                        </button>
+                        {fadeIn > 0 && (
+                          <select
+                            value={fadeIn}
+                            onChange={(e) => setFadeIn(Number(e.target.value))}
+                            className="bg-zinc-950 border border-sky-500/50 rounded-lg px-1.5 py-1 text-[11px] text-sky-200"
+                          >
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <option key={s} value={s}>{s}s</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setFadeOut(fadeOut > 0 ? 0 : 3.0)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                            fadeOut > 0
+                              ? 'bg-sky-600/20 border-sky-500 text-sky-200'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          Fade Out {fadeOut > 0 ? `(últimos ${fadeOut}s)` : ''}
+                        </button>
+                        {fadeOut > 0 && (
+                          <select
+                            value={fadeOut}
+                            onChange={(e) => setFadeOut(Number(e.target.value))}
+                            className="bg-zinc-950 border border-sky-500/50 rounded-lg px-1.5 py-1 text-[11px] text-sky-200"
+                          >
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <option key={s} value={s}>{s}s</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-zinc-800 space-y-3.5">
+                    <label className="block text-xs font-semibold text-zinc-200">
+                      Filtros de Cor (preview ao vivo no player)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {COLOR_PRESETS.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setColorPreset(p.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                            colorPreset === p.id
+                              ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+                              : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Brilho ({brightness >= 0 ? `+${Math.round(brightness * 100)}` : Math.round(brightness * 100)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={-0.25}
+                          max={0.25}
+                          step={0.02}
+                          value={brightness}
+                          onChange={(e) => setBrightness(Number(e.target.value))}
+                          className="w-full accent-amber-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Contraste ({Math.round(contrast * 100)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0.7}
+                          max={1.5}
+                          step={0.05}
+                          value={contrast}
+                          onChange={(e) => setContrast(Number(e.target.value))}
+                          className="w-full accent-amber-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Saturação ({Math.round(saturation * 100)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1.8}
+                          step={0.05}
+                          value={saturation}
+                          onChange={(e) => setSaturation(Number(e.target.value))}
+                          className="w-full accent-amber-400"
+                        />
+                      </div>
                     </div>
                   </div>
                 </>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Corte extra no topo ({trimTopPct}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={40}
-                    step={1}
-                    value={trimTopPct}
-                    onChange={(e) => setTrimTopPct(Number(e.target.value))}
-                    className="w-full accent-violet-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Corte extra na base ({trimBottomPct}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={40}
-                    step={1}
-                    value={trimBottomPct}
-                    onChange={(e) => setTrimBottomPct(Number(e.target.value))}
-                    className="w-full accent-violet-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    Corte extra nas laterais ({trimSidesPct}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={25}
-                    step={1}
-                    value={trimSidesPct}
-                    onChange={(e) => setTrimSidesPct(Number(e.target.value))}
-                    className="w-full accent-violet-500"
-                  />
-                </div>
-              </div>
-              {(selectedClip?.source_crop_box || selectedClip?.base_source_crop_box) && (
-                <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={resetAutoCrop}
-                    onChange={(e) => setResetAutoCrop(e.target.checked)}
-                    className="accent-violet-500"
-                  />
-                  Ignorar auto-crop anterior (usar quadro 100% original)
-                </label>
+              {/* ABA 2: ÁUDIO & MÚSICA */}
+              {toolTab === 'audio' && (
+                <>
+                  <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                        {volume === 0 ? (
+                          <VolumeX className="w-4 h-4 text-red-400" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-emerald-400" />
+                        )}
+                        Volume do Áudio Original ({Math.round(volume * 100)}%)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setVolume(volume === 0 ? 1.0 : 0)}
+                        className="text-xs text-zinc-400 hover:text-zinc-200 underline cursor-pointer"
+                      >
+                        {volume === 0 ? 'Reativar som' : 'Deixar mudo'}
+                      </button>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={volume}
+                      onChange={(e) => setVolume(Number(e.target.value))}
+                      className="w-full accent-emerald-500"
+                    />
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                        <Music className="w-4 h-4 text-fuchsia-400" />
+                        Música de Fundo
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMusicLibraryOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Music className="w-3.5 h-3.5" />
+                          Biblioteca &amp; Em Alta
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer">
+                          {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                          Subir MP3 / WAV
+                          <input
+                            type="file"
+                            accept=".mp3,.wav,.m4a,.aac,.ogg,audio/*"
+                            onChange={handleUploadAudio}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                      <div className="sm:col-span-7 flex items-center gap-1.5">
+                        <select
+                          value={bgMusicFile}
+                          onChange={(e) => setBgMusicFile(e.target.value)}
+                          className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+                        >
+                          <option value="">Sem música extra (manter original)</option>
+                          {audioTracks.map((t) => (
+                            <option key={t.filename} value={t.filename}>
+                              {t.filename} ({t.size_kb} KB)
+                            </option>
+                          ))}
+                        </select>
+                        {bgMusicFile && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAudio(bgMusicFile)}
+                            title="Excluir esta trilha"
+                            className="p-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 text-red-300 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="sm:col-span-5">
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Volume da música ({Math.round(bgMusicVol * 100)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={1.4}
+                          step={0.05}
+                          value={bgMusicVol}
+                          onChange={(e) => setBgMusicVol(Number(e.target.value))}
+                          className="w-full accent-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={replaceOrigAudio}
+                        onChange={(e) => setReplaceOrigAudio(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      Substituir completamente o áudio original do vídeo
+                    </label>
+
+                    {bgMusicFile && !bgMusicFile.startsWith('synth:') && (
+                      <audio
+                        controls
+                        src={`/api/clips/studio/audio-tracks/${encodeURIComponent(bgMusicFile)}`}
+                        className="w-full h-9"
+                      />
+                    )}
+                  </div>
+                </>
               )}
-            </div>
 
-            {/* Barra de ações finais */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={resetEdits}
-                  disabled={applying}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Restaurar Original
-                </button>
-                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/90">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Metadados removidos automaticamente
-                </span>
-              </div>
+              {/* ABA 3: NARRAÇÃO IA */}
+              {toolTab === 'voice' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">
+                        Narração por Voz IA Neural (Gratuita)
+                      </div>
+                      <div className="text-[11px] text-zinc-400 mt-0.5">
+                        Adicione comentário, reação ou roteiro narrado por cima do vídeo (ótimo para deixar o corte original!).
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePreviewTts}
+                      disabled={previewingTts || !narrationText.trim()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/30 disabled:opacity-40 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-semibold cursor-pointer"
+                    >
+                      {previewingTts ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                      Ouvir Prévia
+                    </button>
+                  </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleApplyEdit(true)}
-                  disabled={applying}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold cursor-pointer"
-                >
-                  {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CopyPlus className="w-4 h-4" />}
-                  Salvar como Nova Cópia
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyEdit(false)}
-                  disabled={applying}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer shadow-lg shadow-violet-600/20"
-                >
-                  {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  {applying ? 'Renderizando edição...' : 'Aplicar neste Vídeo'}
-                </button>
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <select
+                      value={narrationVoice}
+                      onChange={(e) => setNarrationVoice(e.target.value)}
+                      className="sm:col-span-6 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100"
+                    >
+                      {(ttsVoices.length > 0
+                        ? ttsVoices
+                        : [
+                            { id: 'pt-BR-AntonioNeural', label: 'Antônio (PT-BR · Masculina)' },
+                            { id: 'pt-BR-FranciscaNeural', label: 'Francisca (PT-BR · Feminina)' },
+                          ]
+                      ).map((v) => (
+                        <option key={v.id} value={v.id}>{v.label}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={narrationRate}
+                      onChange={(e) => setNarrationRate(e.target.value)}
+                      className="sm:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100"
+                    >
+                      <option value="-10%">Devagar (-10%)</option>
+                      <option value="+0%">Normal</option>
+                      <option value="+10%">Dinâmico (+10%)</option>
+                      <option value="+20%">Rápido (+20%)</option>
+                    </select>
+                    <div className="sm:col-span-3 flex flex-col justify-center">
+                      <label className="text-[10px] text-zinc-400">Vol. Voz ({Math.round(narrationVol * 100)}%)</label>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={1.8}
+                        step={0.05}
+                        value={narrationVol}
+                        onChange={(e) => setNarrationVol(Number(e.target.value))}
+                        className="w-full accent-fuchsia-500"
+                      />
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={4}
+                    value={narrationText}
+                    onChange={(e) => setNarrationText(e.target.value)}
+                    placeholder="Digite o texto para a Voz IA narrar por cima do vídeo (deixe vazio se não quiser narração)..."
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none focus:border-fuchsia-500"
+                  />
+
+                  {ttsPreviewUrl && <audio controls src={ttsPreviewUrl} className="w-full h-9" />}
+
+                  <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={narrationSyncSubs}
+                      onChange={(e) => setNarrationSyncSubs(e.target.checked)}
+                      className="accent-fuchsia-500"
+                    />
+                    Gerar e queimar legendas sincronizadas palavra por palavra a partir desta narração
+                  </label>
+                </div>
+              )}
+
+              {/* ABA 4: LEGENDAS (SEPARADA E INTEGRADA AO EDITOR TIPO YOUTUBE STUDIO!) */}
+              {toolTab === 'subtitles' && (
+                <div className="space-y-4">
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 cursor-pointer">
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-100">
+                        Exibir Legendas Faladas no Vídeo
+                      </div>
+                      <div className="text-[11px] text-zinc-400 mt-0.5">
+                        {(selectedClip.segments?.length || 0) > 0
+                          ? `${selectedClip.segments.length} fala(s) sincronizada(s) neste vídeo`
+                          : 'Nenhuma transcrição ainda — gere com Whisper abaixo'}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={subtitleEnabled}
+                      onChange={(e) => setSubtitleEnabled(e.target.checked)}
+                      className="w-4 h-4 accent-violet-500"
+                    />
+                  </label>
+
+                  {/* Botão Principal: Abrir Editor Completo Sincronizado */}
+                  <div className="p-4 rounded-xl bg-sky-950/25 border border-sky-500/35 space-y-3">
+                    <div>
+                      <div className="text-xs font-semibold text-sky-200 flex items-center gap-1.5">
+                        <Captions className="w-4 h-4 text-sky-400" />
+                        Editor de Legendas Sincronizado (estilo YouTube Studio)
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
+                        Gere as falas com o Whisper, revise palavra por palavra ouvindo o vídeo ao lado, corrija erros, adicione falas que faltaram, ajuste tempos e queime no vídeo com 1 clique.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSubtitleModalOpen(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Captions className="w-4 h-4" />
+                      Abrir Editor de Legendas Sincronizado
+                    </button>
+                  </div>
+
+                  {/* Atalho Rápido: Ler e Queimar Direto */}
+                  <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="text-[11px] text-zinc-400">
+                      Ou prefere automático direto sem revisar antes?
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={transcribeLang}
+                        onChange={(e) => setTranscribeLang(e.target.value)}
+                        disabled={transcribingSubs || applying}
+                        className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-[11px] text-zinc-200"
+                      >
+                        <option value="pt">PT-BR</option>
+                        <option value="auto">Auto</option>
+                        <option value="en">EN</option>
+                        <option value="es">ES</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={transcribingSubs || applying}
+                        onClick={async () => {
+                          setTranscribingSubs(true)
+                          try {
+                            const res = await api.transcribeClip(selectedClip.id, {
+                              language: transcribeLang === 'auto' ? null : transcribeLang,
+                              burn_subtitles: true,
+                            })
+                            setSubtitleEnabled(true)
+                            setCacheBust(Date.now())
+                            await loadClips(selectedClip.id)
+                            notify(`${res.count || 0} fala(s) lidas e legendas queimadas no vídeo!`)
+                          } catch (err) {
+                            notify(err.message, 'error')
+                          } finally {
+                            setTranscribingSubs(false)
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600/25 hover:bg-violet-600/35 border border-violet-500/45 text-violet-100 text-xs font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        {transcribingSubs ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
+                        {transcribingSubs ? 'Lendo áudio...' : 'Ler Áudio & Queimar Direto'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ABA 5: CARD & RECORTE */}
+              {toolTab === 'card' && (
+                <div className="space-y-4">
+                  <label className="flex items-center justify-between p-3 rounded-xl bg-zinc-950 border border-zinc-800 cursor-pointer">
+                    <span className="text-xs font-semibold text-zinc-100">
+                      Aplicar Template Visual da Página (avatar + texto acima do vídeo)
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={useTemplate}
+                      onChange={(e) => setUseTemplate(e.target.checked)}
+                      className="w-4 h-4 accent-violet-500"
+                    />
+                  </label>
+
+                  {useTemplate && (
+                    <>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { id: 'light', label: '☀️ Fundo Branco' },
+                          { id: 'dark', label: '🌙 Fundo Preto' },
+                          { id: '', label: 'Padrão da Página' },
+                        ].map((th) => (
+                          <button
+                            key={th.id}
+                            type="button"
+                            onClick={() => setCardTheme(th.id)}
+                            className={`py-2 px-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                              cardTheme === th.id
+                                ? 'bg-violet-600/20 border-violet-500 text-violet-100'
+                                : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            {th.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        value={headerText}
+                        onChange={(e) => setHeaderText(e.target.value)}
+                        placeholder="Texto / descrição acima do vídeo (aceita emojis coloridos 😂🔥)..."
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
+                      />
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] text-zinc-400 mb-1">Alinhamento</label>
+                          <select
+                            value={textAlign}
+                            onChange={(e) => setTextAlign(e.target.value)}
+                            className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
+                          >
+                            <option value="center">Centralizado</option>
+                            <option value="left">Esquerda</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-zinc-400 mb-1">
+                            Tamanho da fonte ({fontSize}px)
+                          </label>
+                          <input
+                            type="range"
+                            min={42}
+                            max={72}
+                            step={2}
+                            value={fontSize}
+                            onChange={(e) => setFontSize(Number(e.target.value))}
+                            className="w-full accent-violet-500 mt-1"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1.5">
+                          Enquadramento do Vídeo no Card
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { id: 'fit_width', label: '📐 Sem Corte Lateral' },
+                            { id: 'contain', label: '🖼️ Inteiro (0% Corte)' },
+                            { id: 'fill', label: '🔍 Zoom Preencher' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setVideoFit(opt.id)}
+                              className={`px-2 py-2 rounded-xl text-[11px] font-medium border cursor-pointer transition-all ${
+                                videoFit === opt.id
+                                  ? 'bg-violet-600/20 border-violet-500 text-violet-100'
+                                  : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="pt-3 border-t border-zinc-800 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Corte extra topo ({trimTopPct}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0}
+                          max={40}
+                          step={1}
+                          value={trimTopPct}
+                          onChange={(e) => setTrimTopPct(Number(e.target.value))}
+                          className="w-full accent-violet-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Corte extra base ({trimBottomPct}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0}
+                          max={40}
+                          step={1}
+                          value={trimBottomPct}
+                          onChange={(e) => setTrimBottomPct(Number(e.target.value))}
+                          className="w-full accent-violet-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">
+                          Corte extra laterais ({trimSidesPct}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0}
+                          max={25}
+                          step={1}
+                          value={trimSidesPct}
+                          onChange={(e) => setTrimSidesPct(Number(e.target.value))}
+                          className="w-full accent-violet-500"
+                        />
+                      </div>
+                    </div>
+
+                    {(selectedClip?.source_crop_box || selectedClip?.base_source_crop_box) && (
+                      <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={resetAutoCrop}
+                          onChange={(e) => setResetAutoCrop(e.target.checked)}
+                          className="accent-violet-500"
+                        />
+                        Ignorar auto-crop anterior (usar quadro 100% original)
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
+      )}
+
+      {subtitleModalOpen && selectedClip && (
+        <SubtitleEditorModal
+          clip={selectedClip}
+          cacheBuster={cacheBust}
+          onClose={() => setSubtitleModalOpen(false)}
+          onClipUpdated={(updatedClip, wasBurned) => {
+            setClips((prev) => prev.map((c) => (c.id === updatedClip.id ? updatedClip : c)))
+            if (wasBurned) {
+              setSubtitleEnabled(true)
+              setCacheBust(Date.now())
+            }
+          }}
+          notify={notify}
+        />
       )}
 
       <MusicLibraryModal
@@ -1223,7 +1372,7 @@ export default function VideoStudioEditor({ notify }) {
             setReplaceOrigAudio(Boolean(replaceOriginal))
             setBgMusicVol(volume ?? (replaceOriginal ? 0.92 : 0.35))
           } else {
-            notify('No Estúdio de Edição escolha uma música da aba Em Alta, Sem Copyright (CC) ou Minhas Músicas!', 'info')
+            notify('No Estúdio escolha uma música da aba Em Alta, Sem Copyright (CC) ou Minhas Músicas!', 'info')
           }
         }}
       />

@@ -145,41 +145,59 @@ export default function StudioPage({
 
   return (
     <div className="space-y-5">
-      {/* Sub-abas + Salvar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
-          {[
-            { id: 'editor', label: 'Editor de Vídeo', icon: Scissors },
-            { id: 'crop', label: 'Enquadramento Padrão', icon: Layers },
-            { id: 'subtitles', label: 'Estilo das Legendas', icon: Type },
-            { id: 'brand', label: 'Marca d’Água PNG', icon: ImageIcon },
-          ].map((t) => {
-            const Icon = t.icon
-            return (
-              <button
-                key={t.id}
-                onClick={() => setSubTab(t.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-                  subTab === t.id
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            )
-          })}
+      {/* Cabeçalho limpo separando Editor de Vídeo dos Padrões Globais */}
+      <div className="rounded-2xl bg-zinc-900/75 border border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setSubTab('editor')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+              subTab === 'editor'
+                ? 'bg-violet-600 text-white shadow-sm shadow-violet-600/30'
+                : 'bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white'
+            }`}
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            Editor de Vídeos
+          </button>
+
+          <span className="hidden sm:inline-block h-5 w-px bg-zinc-800 mx-1" />
+          <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold hidden md:inline">
+            Padrões globais:
+          </span>
+
+          <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-zinc-950 border border-zinc-800/90">
+            {[
+              { id: 'crop', label: 'Enquadramento 9:16', icon: Layers },
+              { id: 'subtitles', label: 'Aparência Legendas', icon: Type },
+              { id: 'brand', label: 'Marca d’Água PNG', icon: ImageIcon },
+            ].map((t) => {
+              const Icon = t.icon
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setSubTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all ${
+                    subTab === t.id
+                      ? 'bg-zinc-800 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {subTab !== 'editor' && (
           <button
             onClick={handleSave}
             disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer"
           >
-            <Save className="w-4 h-4" />
-            {saving ? 'Salvando...' : 'Salvar Padrões do Estúdio'}
+            <Save className="w-3.5 h-3.5" />
+            {saving ? 'Salvando...' : 'Salvar Padrões Globais'}
           </button>
         )}
       </div>

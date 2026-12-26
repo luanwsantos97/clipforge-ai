@@ -532,7 +532,7 @@ def _transcribe_video_to_segments(
     if hint == "auto":
         hint = None
     words = transcribe_clip_for_sync(
-        clip_path=video_path,
+        clip_video_path=video_path,
         settings=settings,
         language_hint=hint,
         on_log=on_log,
