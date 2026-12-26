@@ -139,7 +139,7 @@ def proofread_segments_with_ai(
     try:
         if on_log:
             on_log("Revisando ortografia das legendas com IA (preservando sincronia do Whisper)...")
-        res = call_llm(user_prompt, system_prompt, ai_cfg)
+        res = call_llm(user_prompt, system_prompt, ai_cfg, timeout=12.0) if call_llm is generate_json else call_llm(user_prompt, system_prompt, ai_cfg)
         items = res.get("segments", []) if isinstance(res, dict) else []
         by_id = {int(it["id"]): str(it["text"]).strip() for it in items if isinstance(it, dict) and "id" in it and it.get("text")}
     except Exception as exc:
@@ -197,7 +197,7 @@ def generate_publish_kit(
     try:
         if on_log:
             on_log(f"Gerando Kit de Publicação ({language.upper()}) com IA...")
-        res = call_llm(user_prompt, system_prompt, ai_cfg)
+        res = call_llm(user_prompt, system_prompt, ai_cfg, timeout=12.0) if call_llm is generate_json else call_llm(user_prompt, system_prompt, ai_cfg)
         if isinstance(res, dict):
             titles = [str(t).strip() for t in (res.get("titles") or []) if str(t).strip()][:3]
             caption = str(res.get("caption") or "").strip()
@@ -300,7 +300,7 @@ def generate_viral_foreign_caption(
     best_sim = 0
 
     try:
-        res = call_llm(user_prompt, system_prompt, ai_cfg)
+        res = call_llm(user_prompt, system_prompt, ai_cfg, timeout=12.0) if call_llm is generate_json else call_llm(user_prompt, system_prompt, ai_cfg)
         if isinstance(res, dict) and str(res.get("caption", "")).strip():
             cand = str(res["caption"]).strip()
             # Garante que 『TEMA_PT』 esteja exatamente em PT-BR

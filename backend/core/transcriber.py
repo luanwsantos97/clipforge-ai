@@ -94,9 +94,25 @@ def _get_whisper_model(model_name: str):
     except Exception:
         pass
 
+    threads = max(2, min(8, os.cpu_count() or 4))
     with _whisper_cache_lock:
         if resolved not in _whisper_model_cache:
-            _whisper_model_cache[resolved] = WhisperModel(resolved, device="cpu", compute_type="int8")
+            # Tenta carregar direto do cache local primeiro (instantâneo, zero espera/429 no HuggingFace!)
+            try:
+                _whisper_model_cache[resolved] = WhisperModel(
+                    resolved,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=threads,
+                    local_files_only=True,
+                )
+            except Exception:
+                _whisper_model_cache[resolved] = WhisperModel(
+                    resolved,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=threads,
+                )
         return _whisper_model_cache[resolved]
 
 
@@ -241,9 +257,9 @@ def _transcribe_local(
         audio_input,
         language=lang_arg,
         task="transcribe",
-        beam_size=5,
-        best_of=5,
-        patience=1.2,
+        beam_size=3,
+        best_of=3,
+        patience=1.0,
         condition_on_previous_text=False,
         repetition_penalty=1.12,
         no_speech_threshold=0.55,
