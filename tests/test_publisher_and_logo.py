@@ -796,6 +796,31 @@ def test_instagram_reel_recovers_from_rupload_processing_failed_error(tmp_path, 
     assert upload_attempts["n"] == 2
 
 
+def test_resolve_clip_caption_never_publishes_blank_on_empty_explicit(tmp_path, monkeypatch):
+    import json
+    import backend.core.publisher as pub
+
+    monkeypatch.setattr(pub, "CLIPS_DIR", tmp_path)
+    (tmp_path / "c_empty.json").write_text(
+        json.dumps(
+            {
+                "id": "c_empty",
+                "title": "Titulo Fallback",
+                "viral_caption": {"caption": "#TV番組『TESTE』Legenda viral completa!"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Mesmo se o frontend enviar explicit_caption="", não pode publicar vazio fora do modo custom!
+    assert "#TV番組『TESTE』" in pub._resolve_clip_caption("c_empty", "viral_foreign", explicit_caption="")
+    assert "#TV番組『TESTE』" in pub._resolve_clip_caption("c_empty", "combined", explicit_caption="   ")
+    assert pub._resolve_clip_caption("c_empty", "card_text", explicit_caption="") == "Titulo Fallback"
+    # Se o usuário enviou uma legenda explícita preenchida, ela continua prevalecendo
+    assert pub._resolve_clip_caption("c_empty", "viral_foreign", explicit_caption="Minha legenda editada") == "Minha legenda editada"
+
+
+
 
 
 

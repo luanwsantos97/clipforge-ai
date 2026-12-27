@@ -73,7 +73,7 @@ function computePresetCaption(clip, mode) {
     if (clip.publish_kit?.caption) parts.push(String(clip.publish_kit.caption).trim())
     else if (clip.page_template?.header_text) parts.push(String(clip.page_template.header_text).trim())
     if (clip.viral_caption?.caption) parts.push(String(clip.viral_caption.caption).trim())
-    return parts.join('\n\n')
+    return parts.join('\n\n') || (clip.title || '').trim()
   }
   return (clip.title || '').trim()
 }
@@ -108,7 +108,9 @@ export default function PublishPage({
     settings?.viral?.active_profile_id || settings?.viral?.profiles?.[0]?.id || ''
   )
   const [selectedPlatforms, setSelectedPlatforms] = useState(['facebook'])
-  const [captionMode, setCaptionMode] = useState('card_text')
+  const [captionMode, setCaptionMode] = useState(() =>
+    settings?.viral?.foreign_caption_enabled ? 'viral_foreign' : 'card_text'
+  )
   const [editedCaptions, setEditedCaptions] = useState({})
   const [scheduledFor, setScheduledFor] = useState(defaultLocalDatetime())
   const [intervalHours, setIntervalHours] = useState(3)
@@ -289,14 +291,15 @@ export default function PublishPage({
     if (newMode === 'custom') return
     const next = {}
     for (const c of clips) {
-      next[c.id] = computePresetCaption(c, newMode)
+      const computed = computePresetCaption(c, newMode)
+      if (computed) next[c.id] = computed
     }
     setEditedCaptions(next)
 
     // Se o usuário escolheu Legenda Viral ou Combinado, garante que vídeos sem legenda viral (ou com modelo antigo) recebam a nova legenda na hora!
     if (newMode === 'viral_foreign' || newMode === 'combined') {
       const baseText = String(settings?.viral?.foreign_caption_base_text || '').trim()
-      const baseTagMatch = baseText.match(/^#\S+/)
+      const baseTagMatch = baseText.match(/^#[^\s『「【(\[]+/)
       const expectedTag = baseTagMatch ? baseTagMatch[0] : ''
       const activeIds =
         selectedClips.length > 0
@@ -503,18 +506,30 @@ export default function PublishPage({
       notify('Selecione pelo menos 1 vídeo da biblioteca para publicar ou agendar.', 'error')
       return
     }
-    setSubmitting(true)
-    try {
-      const captionsByClip = {}
-      const effectiveMusicByClip = {}
-      for (const cid of selectedClips) {
-        const clip = clipById[cid]
-        if (clip) captionsByClip[cid] = getEffectiveCaption(clip)
-        const mcfg = musicByClip[cid]
-        if (mcfg && mcfg.enabled && mcfg.track) {
-          effectiveMusicByClip[cid] = mcfg
+    if (generatingViralCap) {
+      notify('Aguarde terminar de gerar a legenda viral antes de publicar.', 'error')
+      return
+    }
+    const captionsByClip = {}
+    const effectiveMusicByClip = {}
+    for (const cid of selectedClips) {
+      const clip = clipById[cid]
+      if (clip) {
+        const eff = String(getEffectiveCaption(clip) || '').trim()
+        if (eff) {
+          captionsByClip[cid] = eff
+        } else if (captionMode === 'custom') {
+          notify('A legenda está vazia no modo Texto livre. Escreva uma legenda ou escolha um preenchimento automático.', 'error')
+          return
         }
       }
+      const mcfg = musicByClip[cid]
+      if (mcfg && mcfg.enabled && mcfg.track) {
+        effectiveMusicByClip[cid] = mcfg
+      }
+    }
+    setSubmitting(true)
+    try {
       const igCoverLocked = Boolean(activeProfileObj?.ig_cover_locked)
       const igCoverEnabledFinal = igCoverLocked
         ? true
@@ -526,7 +541,7 @@ export default function PublishPage({
         platforms: selectedPlatforms,
         caption_mode: captionMode,
         custom_caption: selectedClips.length === 1 ? captionsByClip[selectedClips[0]] || '' : '',
-        captions_by_clip: captionsByClip,
+        captions_by_clip: Object.keys(captionsByClip).length > 0 ? captionsByClip : null,
         scheduled_for: publishNow ? null : scheduledFor,
         interval_hours: Number(intervalHours || 0),
         publish_now: publishNow,
@@ -1487,20 +1502,20 @@ export default function PublishPage({
             <button
               type="button"
               onClick={() => handleSubmit(false)}
-              disabled={submitting || selectedClips.length === 0}
+              disabled={submitting || generatingViralCap || selectedClips.length === 0}
               className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-sm font-semibold cursor-pointer"
             >
               <CalendarClock className="w-4 h-4" />
-              Agendar na Fila ({selectedClips.length})
+              {generatingViralCap ? 'Gerando legenda...' : `Agendar na Fila (${selectedClips.length})`}
             </button>
             <button
               type="button"
               onClick={() => handleSubmit(true)}
-              disabled={submitting || selectedClips.length === 0}
+              disabled={submitting || generatingViralCap || selectedClips.length === 0}
               className="inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-sm font-semibold cursor-pointer"
             >
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              Publicar Agora ({selectedClips.length})
+              {submitting || generatingViralCap ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              {generatingViralCap ? 'Gerando legenda...' : `Publicar Agora (${selectedClips.length})`}
             </button>
           </div>
         </div>

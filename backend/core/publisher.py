@@ -209,8 +209,13 @@ def _resolve_clip_caption(
     custom_caption: str = "",
     explicit_caption: str | None = None,
 ) -> str:
-    if explicit_caption is not None:
-        return explicit_caption.strip()
+    if explicit_caption is not None and str(explicit_caption).strip():
+        return str(explicit_caption).strip()
+    if caption_mode == "custom":
+        if custom_caption and custom_caption.strip():
+            return custom_caption.strip()
+        if explicit_caption is not None:
+            return str(explicit_caption).strip()
     if custom_caption.strip():
         return custom_caption.strip()
     meta_file = CLIPS_DIR / f"{clip_id}.json"
@@ -1516,7 +1521,12 @@ def execute_publish_job(
 
     profile = _find_profile(job.get("profile_id")) or {}
     targets = _normalize_platforms(job.get("platform", "instagram"), job.get("platforms"))
-    caption = job.get("caption", "")
+    caption = str(job.get("caption") or "").strip()
+    if not caption and str(job.get("caption_mode") or "") != "custom":
+        caption = _resolve_clip_caption(job["clip_id"], str(job.get("caption_mode") or "viral_foreign"))
+        if caption:
+            job["caption"] = caption
+            _update_job_atomic(job_id, {"caption": caption})
     title = _resolve_clip_title(job["clip_id"])
 
     # Proteção crítica: ao clicar em "Tentar Novamente" num agendamento futuro do Facebook,
