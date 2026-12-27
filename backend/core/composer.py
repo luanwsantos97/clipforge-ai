@@ -45,16 +45,21 @@ def _build_filter_complex(
     has_logo: bool,
     template_box: dict[str, int] | None = None,
     source_crop_box: dict[str, float] | None = None,
+    base_width: int = 0,
+    base_height: int = 0,
 ) -> tuple[str, str]:
-    layout = studio_cfg.get("layout", "full")
+    layout = str(studio_cfg.get("layout") or "full").strip().lower()
     filters: list[str] = []
 
-    # Pré-recorte limpo da fonte (remove cards/cabeçalhos estáticos e bordas de terceiros)
+    # Pré-recorte limpo da fonte (somente quando o usuário/auto-crop definiu um box explícito)
     src_label = "0:v"
     if source_crop_box is not None:
         sx, sy, sw, sh = _clamp_box(source_crop_box, {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0})
         filters.append(f"[0:v]crop=iw*{sw:.4f}:ih*{sh:.4f}:iw*{sx:.4f}:ih*{sy:.4f}[clean_src]")
         src_label = "clean_src"
+
+    out_w_for_logo = OUT_W
+    is_already_vertical_or_square = bool(base_width > 0 and base_height > 0 and base_height >= base_width)
 
     if template_box is not None:
         # Input 1 é o canvas PNG 1080x1920 gerado pelo Pillow com perfil + texto
@@ -95,6 +100,12 @@ def _build_filter_complex(
             f"[1:v][vid]overlay={vx}:{vy}[base]"
         )
         logo_input_idx = 2
+    elif layout == "original":
+        # Preserva 100% do tamanho, proporção e aparência originais do vídeo (0% recorte, 0% redimensionamento)
+        filters.append(f"[{src_label}]scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[base]")
+        if base_width > 0:
+            out_w_for_logo = max(320, (base_width // 2) * 2)
+        logo_input_idx = 1
     elif layout == "split":
         cx, cy, cw, ch = _clamp_box(studio_cfg.get("content_crop", {}), {"x": 0.1, "y": 0.0, "w": 0.8, "h": 1.0})
         wx, wy, ww, wh = _clamp_box(studio_cfg.get("webcam_crop", {}), {"x": 0.72, "y": 0.65, "w": 0.26, "h": 0.32})
@@ -128,7 +139,12 @@ def _build_filter_complex(
         logo_input_idx = 1
 
     else:  # full
-        if source_crop_box is not None:
+        if is_already_vertical_or_square and source_crop_box is None:
+            # Vídeo já vertical/quadrado (Reels/Shorts/TikTok/Série IA): nunca aplica content_crop 16:9 (que cortaria 44% das laterais!)
+            # nem redimensiona/distorce o quadro original!
+            filters.append(f"[{src_label}]scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[base]")
+            out_w_for_logo = max(320, (base_width // 2) * 2)
+        elif source_crop_box is not None:
             filters.append(
                 f"[{src_label}]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,"
                 f"crop={OUT_W}:{OUT_H},setsar=1[base]"
@@ -147,9 +163,9 @@ def _build_filter_complex(
     if has_logo and brand_cfg.get("enabled"):
         scale = max(0.06, min(0.45, float(brand_cfg.get("scale", 0.18))))
         opacity = max(0.1, min(1.0, float(brand_cfg.get("opacity", 0.9))))
-        logo_w = int(OUT_W * scale)
+        logo_w = max(32, int(out_w_for_logo * scale))
         pos = brand_cfg.get("position", "top-right")
-        margin = 36
+        margin = max(16, int(round(out_w_for_logo * (36.0 / 1080.0))))
         pos_map = {
             "top-left": f"{margin}:{margin}",
             "top-right": f"W-w-{margin}:{margin}",
@@ -243,34 +259,26 @@ def _render_from_base(
     if not ffmpeg:
         raise RuntimeError("FFmpeg não encontrado.")
 
-    ass_path: Path | None = None
-    if studio_cfg.get("subtitle_enabled", True) and segments:
-        ass_content = generate_ass(
-            segments=segments,
-            style=studio_cfg.get("subtitle_style", "highlight"),
-            font_size=int(studio_cfg.get("subtitle_font_size", 18)),
-            primary_hex=studio_cfg.get("subtitle_color", "#FFFFFF"),
-            highlight_hex=studio_cfg.get("highlight_color", "#FACC15"),
-            position=studio_cfg.get("subtitle_position", "bottom"),
-        )
-        ass_path = work_dir / "subtitles.ass"
-        ass_path.write_text(ass_content, encoding="utf-8")
+    base_w, base_h = 0, 0
+    try:
+        bm = probe_video(base_video)
+        base_w = int(bm.get("width") or 0)
+        base_h = int(bm.get("height") or 0)
+    except Exception:
+        pass
 
     template_png: Path | None = None
     template_box: dict[str, int] | None = None
     if page_template and page_template.get("profile"):
         # Calcula a proporção real do vídeo (já considerando o recorte!) para eliminar buracos pretos
         vid_aspect = 16.0 / 9.0
-        try:
-            bm = probe_video(base_video)
-            bw, bh = float(bm.get("width") or 1920), float(bm.get("height") or 1080)
-            if source_crop_box:
-                bw *= float(source_crop_box.get("w", 1.0))
-                bh *= float(source_crop_box.get("h", 1.0))
-            if bh > 0:
-                vid_aspect = bw / bh
-        except Exception:
-            pass
+        bw = float(base_w or 1920)
+        bh = float(base_h or 1080)
+        if source_crop_box:
+            bw *= float(source_crop_box.get("w", 1.0))
+            bh *= float(source_crop_box.get("h", 1.0))
+        if bh > 0:
+            vid_aspect = bw / bh
         template_png = work_dir / "page_template.png"
         template_box = render_page_template_canvas(
             profile=page_template["profile"],
@@ -282,6 +290,34 @@ def _render_from_base(
             card_theme=page_template.get("card_theme"),
             video_fit=page_template.get("video_fit"),
         )
+
+    # Calcula resolução real de saída para que as legendas ASS nunca fiquem esticadas ou cortadas
+    layout_low = str(studio_cfg.get("layout") or "full").strip().lower()
+    preserves_native = template_box is None and (
+        layout_low == "original"
+        or (layout_low == "full" and source_crop_box is None and base_w > 0 and base_h >= base_w)
+    )
+    if preserves_native and base_w > 0 and base_h > 0:
+        eff_w = float(base_w) * float(source_crop_box.get("w", 1.0)) if source_crop_box else float(base_w)
+        eff_h = float(base_h) * float(source_crop_box.get("h", 1.0)) if source_crop_box else float(base_h)
+        ass_w, ass_h = max(16, int(round(eff_w))), max(16, int(round(eff_h)))
+    else:
+        ass_w, ass_h = OUT_W, OUT_H
+
+    ass_path: Path | None = None
+    if studio_cfg.get("subtitle_enabled", True) and segments:
+        ass_content = generate_ass(
+            segments=segments,
+            style=studio_cfg.get("subtitle_style", "highlight"),
+            font_size=int(studio_cfg.get("subtitle_font_size", 18)),
+            primary_hex=studio_cfg.get("subtitle_color", "#FFFFFF"),
+            highlight_hex=studio_cfg.get("highlight_color", "#FACC15"),
+            position=studio_cfg.get("subtitle_position", "bottom"),
+            video_width=ass_w,
+            video_height=ass_h,
+        )
+        ass_path = work_dir / "subtitles.ass"
+        ass_path.write_text(ass_content, encoding="utf-8")
 
     logo_path: Path | None = None
     if brand_cfg.get("enabled") and brand_cfg.get("logo_filename"):
@@ -296,6 +332,8 @@ def _render_from_base(
         has_logo=logo_path is not None,
         template_box=template_box,
         source_crop_box=source_crop_box,
+        base_width=base_w,
+        base_height=base_h,
     )
 
     loudness = measure_loudness(base_video, ffmpeg_bin=ffmpeg)
@@ -483,13 +521,26 @@ def rerender_clip_subtitles(
         meta_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
         return record
 
+    copied_from_rendered = bool(record.get("base_is_rendered"))
     if not base_video.exists():
         if rendered_mp4.exists():
             shutil.copy2(rendered_mp4, base_video)
+            copied_from_rendered = True
+            record["base_is_rendered"] = True
         else:
             raise FileNotFoundError("Base de revisão não encontrada em cache. Não é possível re-renderizar.")
 
     studio_cfg["subtitle_enabled"] = bool(cleaned_segs)
+    render_studio_cfg = dict(studio_cfg)
+    render_template = record.get("page_template")
+    render_crop = record.get("source_crop_box")
+    # Proteção contra encolhimento / card duplo: se base.mp4 veio do MP4 já renderizado,
+    # nunca reaplica template ou recorte por cima — preserva 100% do quadro original!
+    if copied_from_rendered:
+        render_studio_cfg["layout"] = "original"
+        render_template = None
+        render_crop = None
+
     out_video = CLIPS_DIR / f"{clip_id}.mp4"
     thumb_path = CLIPS_DIR / f"{clip_id}.jpg"
 
@@ -498,12 +549,12 @@ def rerender_clip_subtitles(
         out_video=out_video,
         thumb_path=thumb_path,
         segments=cleaned_segs,
-        studio_cfg=studio_cfg,
+        studio_cfg=render_studio_cfg,
         brand_cfg=brand_cfg,
         work_dir=review_dir,
         on_log=on_log,
-        page_template=record.get("page_template"),
-        source_crop_box=record.get("source_crop_box"),
+        page_template=render_template,
+        source_crop_box=render_crop,
     )
 
     record["segments"] = cleaned_segs
@@ -579,6 +630,7 @@ def transcribe_clip_on_demand(
     # Garante base de revisão disponível mesmo após limpeza de cache ou vídeos de Série IA
     if not base_video.exists() and rendered_mp4.exists():
         shutil.copy2(rendered_mp4, base_video)
+        record["base_is_rendered"] = True
 
     # Prioriza o vídeo final (rendered_mp4) caso tenha sido cortado/acelerado no Estúdio, para sincronia 100% exata!
     audio_src = base_video if base_video.exists() else (orig_base if orig_base.exists() else rendered_mp4)
@@ -648,13 +700,16 @@ def reprocess_clip(
 
     if not meta_path.exists():
         raise FileNotFoundError(f"Corte não encontrado: {clip_id}")
+    record = json.loads(meta_path.read_text(encoding="utf-8"))
+    copied_from_rendered = bool(record.get("base_is_rendered"))
     if not base_video.exists():
         if rendered_mp4.exists():
             shutil.copy2(rendered_mp4, base_video)
+            copied_from_rendered = True
+            record["base_is_rendered"] = True
         else:
             raise FileNotFoundError("Base de revisão não encontrada em cache. Não é possível reprocessar.")
 
-    record = json.loads(meta_path.read_text(encoding="utf-8"))
     studio_cfg = dict(record.get("studio") or {})
     if subtitle_enabled is not None:
         studio_cfg["subtitle_enabled"] = bool(subtitle_enabled)
@@ -709,17 +764,27 @@ def reprocess_clip(
     out_video = CLIPS_DIR / f"{clip_id}.mp4"
     thumb_path = CLIPS_DIR / f"{clip_id}.jpg"
 
+    render_studio_cfg = dict(studio_cfg)
+    render_template = page_template
+    render_crop = effective_crop
+    if copied_from_rendered:
+        render_studio_cfg["layout"] = "original"
+        if apply_page_template is not True:
+            render_template = None
+        if not (trim_top_pct or trim_bottom_pct or trim_sides_pct):
+            render_crop = None
+
     encoder_used = _render_from_base(
         base_video=base_video,
         out_video=out_video,
         thumb_path=thumb_path,
         segments=segments,
-        studio_cfg=studio_cfg,
+        studio_cfg=render_studio_cfg,
         brand_cfg=brand_cfg,
         work_dir=review_dir,
         on_log=on_log,
-        page_template=page_template,
-        source_crop_box=effective_crop,
+        page_template=render_template,
+        source_crop_box=render_crop,
     )
 
     record["base_source_crop_box"] = base_crop
@@ -895,6 +960,7 @@ def studio_edit_clip(
     rendered_mp4 = CLIPS_DIR / f"{clip_id}.mp4"
 
     # Preserva base original intacta para que edições no Estúdio sejam não-destrutivas
+    copied_from_rendered = bool(record.get("base_is_rendered"))
     if orig_base.exists():
         master_source = orig_base
     elif cur_base.exists():
@@ -903,6 +969,8 @@ def studio_edit_clip(
     elif rendered_mp4.exists():
         shutil.copy2(rendered_mp4, orig_base)
         master_source = orig_base
+        copied_from_rendered = True
+        record["base_is_rendered"] = True
     else:
         raise FileNotFoundError("Arquivo de vídeo base não encontrado.")
 
@@ -1145,17 +1213,27 @@ def studio_edit_clip(
     out_video = CLIPS_DIR / f"{target_id}.mp4"
     thumb_path = CLIPS_DIR / f"{target_id}.jpg"
 
+    render_studio_cfg = dict(studio_cfg)
+    render_template = page_template
+    render_crop = effective_crop
+    if copied_from_rendered:
+        render_studio_cfg["layout"] = "original"
+        if apply_page_template is not True:
+            render_template = None
+        if not (trim_top_pct or trim_bottom_pct or trim_sides_pct):
+            render_crop = None
+
     encoder_used = _render_from_base(
         base_video=edited_base,
         out_video=out_video,
         thumb_path=thumb_path,
         segments=retimed_segments,
-        studio_cfg=studio_cfg,
+        studio_cfg=render_studio_cfg,
         brand_cfg=brand_cfg,
         work_dir=target_review_dir,
         on_log=on_log,
-        page_template=page_template,
-        source_crop_box=effective_crop,
+        page_template=render_template,
+        source_crop_box=render_crop,
     )
 
     new_record = dict(record)

@@ -233,7 +233,7 @@ def test_post_download_transcribe_and_auto_subtitles_in_reprocess_and_studio(mon
     ]
     calls = []
 
-    def fake_transcribe(vpath, language_hint=None, on_log=None):
+    def fake_transcribe(vpath, language_hint=None, on_log=None, **kwargs):
         calls.append((str(vpath), language_hint))
         return fake_segs
 

@@ -145,8 +145,10 @@ def generate_ass(
     primary_hex: str = "#FFFFFF",
     highlight_hex: str = "#FACC15",
     position: str = "bottom",
+    video_width: int = 1080,
+    video_height: int = 1920,
 ) -> str:
-    """Gera o conteúdo completo de um arquivo ASS 9:16 (PlayRes 384x682)."""
+    """Gera o conteúdo completo de um arquivo ASS proporcional à resolução real do vídeo."""
     style = style if style in STYLES else "highlight"
     primary_ass = hex_to_ass_bgr(primary_hex, "&H00FFFFFF")
     highlight_ass = hex_to_ass_bgr(highlight_hex, "&H0015CCFA")
@@ -164,18 +166,30 @@ def generate_ass(
         shadow = 1.0
         uppercase = True
 
+    vw = max(16, int(video_width or 1080))
+    vh = max(16, int(video_height or 1920))
+    if vh >= vw:
+        # Vertical / Quadrado (para 1080x1920 mantém exato 384x682)
+        play_res_y = 682
+        play_res_x = max(200, int(round(682.0 * vw / vh)))
+    else:
+        # Horizontal (16:9, 4:3 etc.) — evita esticar ou encolher a legenda
+        play_res_x = 682
+        play_res_y = max(200, int(round(682.0 * vh / vw)))
+
     alignment = 5 if position == "center" else 2
-    margin_v = 0 if position == "center" else 92
+    margin_v = 0 if position == "center" else max(24, int(round(play_res_y * (92.0 / 682.0))))
+    margin_lr = max(18, int(round(play_res_x * (22.0 / 384.0))))
 
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 384
-PlayResY: 682
+PlayResX: {play_res_x}
+PlayResY: {play_res_y}
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},{int(font_size)},{primary_ass},{highlight_ass},&H00000000,&H64000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{alignment},22,22,{margin_v},1
+Style: Default,{font_name},{int(font_size)},{primary_ass},{highlight_ass},&H00000000,&H64000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{alignment},{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

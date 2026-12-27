@@ -46,3 +46,92 @@ def test_estimate_word_timings_on_edited_text():
     assert len(est) == 3
     assert est[0]["start"] == 1.0
     assert est[-1]["end"] == 3.0
+
+
+def test_original_and_vertical_layouts_never_crop_or_resize_on_reprocess(tmp_path):
+    import subprocess
+    from backend.core.composer import _build_filter_complex, _render_from_base
+    from backend.core.config import find_ffmpeg
+    from backend.core.media_intake import probe_video
+
+    # 1. layout="original" (vídeo baixado): ZERO crop e ZERO scale forçado 1080x1920
+    fc_orig, _ = _build_filter_complex(
+        studio_cfg={"layout": "original", "subtitle_enabled": False},
+        brand_cfg={"enabled": False},
+        ass_path=None,
+        has_logo=False,
+        template_box=None,
+        source_crop_box=None,
+        base_width=720,
+        base_height=1280,
+    )
+    assert "crop=" not in fc_orig
+    assert "1080:1920" not in fc_orig
+
+    # 2. layout="full" em vídeo já vertical (1080x1920): nunca aplica content_crop 16:9 (0.56)
+    fc_vert, _ = _build_filter_complex(
+        studio_cfg={"layout": "full", "content_crop": {"x": 0.22, "y": 0.0, "w": 0.56, "h": 1.0}, "subtitle_enabled": False},
+        brand_cfg={"enabled": False},
+        ass_path=None,
+        has_logo=False,
+        template_box=None,
+        source_crop_box=None,
+        base_width=1080,
+        base_height=1920,
+    )
+    assert "crop=" not in fc_vert
+
+    # 3. layout="full" em vídeo horizontal 16:9 continua aplicando content_crop normalmente
+    fc_land, _ = _build_filter_complex(
+        studio_cfg={"layout": "full", "content_crop": {"x": 0.22, "y": 0.0, "w": 0.56, "h": 1.0}, "subtitle_enabled": False},
+        brand_cfg={"enabled": False},
+        ass_path=None,
+        has_logo=False,
+        template_box=None,
+        source_crop_box=None,
+        base_width=1920,
+        base_height=1080,
+    )
+    assert "crop=iw*0.5600" in fc_land
+
+    # 4. PlayRes proporcional em generate_ass para 9:16, 16:9 e 1:1
+    segs = [{"id": 1, "start": 0.1, "end": 0.9, "text": "Olá mundo"}]
+    ass_9_16 = generate_ass(segs, video_width=1080, video_height=1920)
+    assert "PlayResX: 384" in ass_9_16 and "PlayResY: 682" in ass_9_16
+    ass_16_9 = generate_ass(segs, video_width=1920, video_height=1080)
+    assert "PlayResX: 682" in ass_16_9 and "PlayResY: 384" in ass_16_9
+    ass_1_1 = generate_ass(segs, video_width=1080, video_height=1080)
+    assert "PlayResX: 682" in ass_1_1 and "PlayResY: 682" in ass_1_1
+
+    # 5. Render real com FFmpeg preservando resolução original exata (720x1280 e 640x360) com legendas
+    ffmpeg = find_ffmpeg()
+    assert ffmpeg is not None
+    for w, h in ((720, 1280), (640, 360)):
+        base = tmp_path / f"base_{w}x{h}.mp4"
+        out = tmp_path / f"out_{w}x{h}.mp4"
+        thumb = tmp_path / f"thumb_{w}x{h}.jpg"
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", f"testsrc=duration=1.2:size={w}x{h}:rate=25",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
+                "-t", "1.2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", str(base),
+            ],
+            check=True,
+        )
+        _render_from_base(
+            base_video=base,
+            out_video=out,
+            thumb_path=thumb,
+            segments=segs,
+            studio_cfg={"layout": "original", "subtitle_enabled": True, "subtitle_style": "highlight"},
+            brand_cfg={"enabled": False},
+            work_dir=tmp_path,
+            page_template=None,
+            source_crop_box=None,
+        )
+        meta = probe_video(out)
+        assert meta["width"] == w
+        assert meta["height"] == h
+
