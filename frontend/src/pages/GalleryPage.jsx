@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Download,
   Trash2,
@@ -470,7 +471,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
       )}
 
       {/* Modal Kit de Publicação & Descrição Viral */}
-      {kitClip && (
+      {kitClip && createPortal(
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-zinc-900 border border-zinc-700 flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
@@ -556,11 +557,12 @@ export default function GalleryPage({ notify, onScheduleClip }) {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Modal Editor & Reprocessador Rápido */}
-      {editingClip && (
+      {editingClip && createPortal(
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-2xl max-h-[88vh] rounded-2xl bg-zinc-900 border border-zinc-700 flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
@@ -948,7 +950,8 @@ export default function GalleryPage({ notify, onScheduleClip }) {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

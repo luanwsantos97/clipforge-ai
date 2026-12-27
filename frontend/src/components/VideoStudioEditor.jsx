@@ -523,9 +523,9 @@ export default function VideoStudioEditor({ notify }) {
 
       {/* 2. Workspace Lado-a-Lado: Player Fixo + Corte + Ações (esquerda) | Inspetor com 5 Abas Limpas (direita) */}
       {selectedClip && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* ESQUERDA (STICKY): Player + Timeline de Corte + Ações Sempre Visíveis */}
-          <div className="xl:col-span-5 xl:sticky xl:top-4 rounded-2xl bg-zinc-900/75 border border-zinc-800 p-4 space-y-3.5">
+          <div className="lg:col-span-5 lg:sticky lg:top-4 rounded-2xl bg-zinc-900/75 border border-zinc-800 p-4 space-y-3.5">
             <div className="relative rounded-xl overflow-hidden bg-black border border-zinc-800 aspect-[9/16] max-h-[410px] mx-auto flex items-center justify-center">
               <video
                 ref={videoRef}
@@ -687,7 +687,7 @@ export default function VideoStudioEditor({ notify }) {
           </div>
 
           {/* DIREITA: Painel Limpo Organizado em 5 Abas */}
-          <div className="xl:col-span-7 rounded-2xl bg-zinc-900/75 border border-zinc-800 overflow-hidden">
+          <div className="lg:col-span-7 rounded-2xl bg-zinc-900/75 border border-zinc-800 overflow-hidden">
             {/* Barra de Abas das Ferramentas */}
             <div className="p-2 border-b border-zinc-800 bg-zinc-950/70 grid grid-cols-2 sm:grid-cols-5 gap-1">
               {TOOL_TABS.map((t) => {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   X,
   Mic,
@@ -335,7 +336,7 @@ export default function SubtitleEditorModal({
 
   const playheadPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
       <div className="w-full max-w-6xl h-[92vh] rounded-2xl bg-zinc-900 border border-zinc-700 flex flex-col overflow-hidden shadow-2xl">
         {/* Cabeçalho */}
@@ -853,6 +854,7 @@ export default function SubtitleEditorModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
