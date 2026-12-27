@@ -617,47 +617,114 @@ def _resolve_instagram_business_id(
     )
 
 
-def _transcode_instagram_safe_mp4(src_mp4: Path, out_mp4: Path) -> Path:
-    """Recodifica para H.264 Main 30fps <= 8 Mbps + AAC 48kHz + faststart (100% compatível com Instagram Reels API)."""
+def _instagram_target_dims(width: int, height: int, max_short_side: int) -> tuple[int, int]:
+    """Calcula dimensões pares preservando proporção limitando o menor lado a max_short_side."""
+    w = max(2, int(width or 1080))
+    h = max(2, int(height or 1920))
+    short_side = min(w, h)
+    if short_side <= max_short_side:
+        return (w // 2) * 2, (h // 2) * 2
+    scale = max_short_side / float(short_side)
+    tw = max(2, int(round(w * scale)) // 2 * 2)
+    th = max(2, int(round(h * scale)) // 2 * 2)
+    return tw, th
+
+
+def _transcode_instagram_safe_mp4(
+    src_mp4: Path,
+    out_mp4: Path,
+    mode: str = "standard",
+) -> Path:
+    """Recodifica para MP4 100% compatível com o rupload da Meta (Instagram Reels API).
+
+    Modos:
+    - standard: até 1080p, 30fps, High 4.0, GOP 2s, maxrate 5M (ideal para vídeos <= 35s)
+    - compact_720p: até 720p, 25fps, High 3.1, GOP 2s, maxrate 2.5M (2.7x mais rápido no rupload — evita timeout de 32s em vídeos longos!)
+    - ultra_fast: até 540p, 24fps, High 3.1, GOP 2s, maxrate 1.6M (fallback extremo para vídeos muito longos)
+    Sempre garante faixa de áudio AAC 48kHz stereo (gera silêncio se o vídeo for mudo) e -shortest para alinhar vídeo/áudio.
+    """
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         return src_mp4
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-i", str(src_mp4),
+    vinfo = _probe_video_stream_info(src_mp4)
+    has_audio = bool(vinfo.get("has_audio", True))
+    src_w = int(vinfo.get("width") or 1080)
+    src_h = int(vinfo.get("height") or 1920)
+
+    if mode == "ultra_fast":
+        max_short, fps, gop, level, crf, maxrate, bufsize = 540, 24, 48, "3.1", "25", "1600k", "3200k"
+    elif mode == "compact_720p":
+        max_short, fps, gop, level, crf, maxrate, bufsize = 720, 25, 50, "3.1", "24", "2500k", "5000k"
+    else:
+        max_short, fps, gop, level, crf, maxrate, bufsize = 1080, 30, 60, "4.0", "23", "5000k", "10000k"
+
+    tw, th = _instagram_target_dims(src_w, src_h, max_short)
+    vf = f"scale={tw}:{th}:flags=lanczos,setsar=1,format=yuv420p"
+
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src_mp4)]
+    if not has_audio:
+        cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
+
+    cmd += [
+        "-map", "0:v:0",
+        "-map", "0:a:0" if has_audio else "1:a:0",
+        "-vf", vf,
         "-c:v", "libx264", "-preset", "veryfast",
-        "-profile:v", "main", "-level", "4.1",
+        "-profile:v", "high", "-level", level,
         "-pix_fmt", "yuv420p",
-        "-crf", "23", "-maxrate", "8M", "-bufsize", "12M",
-        "-r", "30",
+        "-crf", crf, "-maxrate", maxrate, "-bufsize", bufsize,
+        "-r", str(fps), "-g", str(gop), "-sc_threshold", "0",
         "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+        "-shortest",
         "-map_metadata", "-1",
+        "-map_chapters", "-1",
         "-movflags", "+faststart",
         str(out_mp4),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     if proc.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 20_000:
         return out_mp4
     return src_mp4
 
 
-def _needs_instagram_optimize(video_path: Path) -> bool:
-    """Verifica se o MP4 excede limites seguros do Instagram Reels (> 40 MB ou > 12 Mbps)."""
+def _instagram_optimize_mode(video_path: Path) -> str | None:
+    """Decide se o MP4 deve ser pré-otimizado antes do rupload da Meta (e em qual perfil).
+
+    O rupload.facebook.com tem timeout síncrono interno de ~32s: vídeos > 35s em 1080p costumam
+    estourar esse tempo retornando 400 ProcessingFailedError. Pré-otimizá-los em compact_720p
+    reduz em ~2.7x o volume de pixels processados pela Meta e garante upload em ~20s.
+    """
     try:
         size = video_path.stat().st_size
-        if size > 40 * 1024 * 1024:
-            return True
         from backend.core.media_intake import probe_video
 
         info = probe_video(video_path)
         dur = max(1.0, float(info.get("duration") or 1.0))
+        width = int(info.get("width") or 1080)
+        height = int(info.get("height") or 1920)
+        short_side = min(width, height)
         bitrate_mbps = (size * 8.0) / dur / 1_000_000.0
-        if bitrate_mbps > 12.0 or str(info.get("codec") or "").lower() != "h264" or not info.get("has_audio", True):
-            return True
+
+        # Vídeos longos (> 35s) acima de 720p ou > 12 MB correm alto risco de timeout de 32s no rupload
+        if dur > 35.0 and (short_side > 720 or size > 12 * 1024 * 1024):
+            return "compact_720p"
+        if size > 25 * 1024 * 1024 or bitrate_mbps > 10.0:
+            return "compact_720p" if dur > 25.0 else "standard"
+        if str(info.get("codec") or "").lower() != "h264" or not info.get("has_audio", True) or short_side > 1080:
+            return "standard"
     except Exception:
-        pass
-    return False
+        try:
+            if video_path.stat().st_size > 25 * 1024 * 1024:
+                return "compact_720p"
+        except Exception:
+            pass
+    return None
+
+
+def _needs_instagram_optimize(video_path: Path) -> bool:
+    """Compatibilidade: retorna True se o MP4 precisar de pré-otimização para o Instagram Reels API."""
+    return _instagram_optimize_mode(video_path) is not None
 
 
 def _publish_instagram_reel(
@@ -670,14 +737,18 @@ def _publish_instagram_reel(
     audio_name: str | None = None,
 ) -> str:
     base = f"https://graph.facebook.com/{GRAPH_VERSION}"
-    tmp_ig_safe: Path | None = None
+    tmp_ig_files: list[Path] = []
+    tried_modes: set[str] = set()
     upload_path = video_path
-    if _needs_instagram_optimize(video_path):
-        cand_out = CACHE_DIR / "publish_clean" / f"ig_opt_{uuid.uuid4().hex[:8]}.mp4"
-        opt_path = _transcode_instagram_safe_mp4(video_path, cand_out)
+
+    init_mode = _instagram_optimize_mode(video_path)
+    if init_mode:
+        cand_out = CACHE_DIR / "publish_clean" / f"ig_opt_{init_mode}_{uuid.uuid4().hex[:8]}.mp4"
+        opt_path = _transcode_instagram_safe_mp4(video_path, cand_out, mode=init_mode)
         if opt_path != video_path:
-            tmp_ig_safe = opt_path
+            tmp_ig_files.append(opt_path)
             upload_path = opt_path
+            tried_modes.add(init_mode)
 
     def _init_and_upload(cur_path: Path) -> tuple[str, httpx.Response]:
         init_data_payload: dict[str, Any] = {
@@ -736,33 +807,73 @@ def _publish_instagram_reel(
         )
         return str(cid), u_resp
 
+    def _container_is_finished(cid: str) -> bool:
+        try:
+            st = httpx.get(
+                f"{base}/{cid}",
+                params={"fields": "status_code,status", "access_token": access_token},
+                timeout=20.0,
+            )
+            return st.status_code == 200 and st.json().get("status_code") == "FINISHED"
+        except Exception:
+            return False
+
     try:
         container_id, up_resp = _init_and_upload(upload_path)
-        # Retentativa automática com recodificação limpa libx264 se rupload rejeitar o bitstream (ProcessingFailedError)
-        if up_resp.status_code >= 400 and tmp_ig_safe is None:
-            cand_out = CACHE_DIR / "publish_clean" / f"ig_retry_{uuid.uuid4().hex[:8]}.mp4"
-            opt_path = _transcode_instagram_safe_mp4(video_path, cand_out)
-            if opt_path != video_path:
-                tmp_ig_safe = opt_path
-                time.sleep(2)
-                container_id, up_resp = _init_and_upload(opt_path)
+        upload_accepted = up_resp.status_code < 400
 
-        if up_resp.status_code >= 400:
+        # Mesmo se o gateway do rupload estourar 32s e devolver 400 ProcessingFailedError,
+        # às vezes o container já concluiu no backend da Meta — checa antes de refazer upload!
+        if not upload_accepted:
+            time.sleep(2)
+            if _container_is_finished(container_id):
+                upload_accepted = True
+
+        # Retentativa automática em cascata (compact_720p -> ultra_fast) para contornar ProcessingFailedError / timeout do rupload
+        if not upload_accepted:
+            for fallback_mode in ("compact_720p", "ultra_fast"):
+                if fallback_mode in tried_modes:
+                    continue
+                cand_out = CACHE_DIR / "publish_clean" / f"ig_retry_{fallback_mode}_{uuid.uuid4().hex[:8]}.mp4"
+                opt_path = _transcode_instagram_safe_mp4(video_path, cand_out, mode=fallback_mode)
+                tried_modes.add(fallback_mode)
+                if opt_path != video_path:
+                    tmp_ig_files.append(opt_path)
+                    time.sleep(2)
+                    container_id, up_resp = _init_and_upload(opt_path)
+                    if up_resp.status_code < 400:
+                        upload_accepted = True
+                        break
+                    time.sleep(2)
+                    if _container_is_finished(container_id):
+                        upload_accepted = True
+                        break
+
+        if not upload_accepted:
             raise RuntimeError(f"Upload do MP4 no Instagram falhou ({up_resp.status_code}): {up_resp.text[:300]}")
 
-        for _ in range(30):
+        ready_to_publish = False
+        last_status: dict[str, Any] = {}
+        for _ in range(40):
             st = httpx.get(
                 f"{base}/{container_id}",
                 params={"fields": "status_code,status", "access_token": access_token},
                 timeout=20.0,
             )
             if st.status_code == 200:
-                code = st.json().get("status_code")
+                last_status = st.json()
+                code = last_status.get("status_code")
                 if code == "FINISHED":
+                    ready_to_publish = True
                     break
                 if code in {"ERROR", "EXPIRED"}:
-                    raise RuntimeError(f"Instagram rejeitou processamento do vídeo: {st.json()}")
+                    raise RuntimeError(f"Instagram rejeitou processamento do vídeo: {last_status}")
             time.sleep(3)
+
+        if not ready_to_publish:
+            raise RuntimeError(
+                f"Instagram ainda não concluiu o processamento do vídeo após 2 minutos ({last_status}). Tente novamente."
+            )
 
         pub_resp = httpx.post(
             f"{base}/{ig_user_id}/media_publish",
@@ -773,8 +884,9 @@ def _publish_instagram_reel(
             raise RuntimeError(f"Publicação no Instagram falhou ({pub_resp.status_code}): {pub_resp.text[:300]}")
         return str(pub_resp.json().get("id", container_id))
     finally:
-        if tmp_ig_safe and tmp_ig_safe.exists():
-            tmp_ig_safe.unlink(missing_ok=True)
+        for tf in tmp_ig_files:
+            if tf.exists():
+                tf.unlink(missing_ok=True)
 
 
 def _resolve_facebook_page_token(fb_page_id: str, access_token: str) -> tuple[str, bool]:

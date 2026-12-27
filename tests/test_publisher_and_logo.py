@@ -695,5 +695,107 @@ def test_music_catalog_and_import_endpoints(monkeypatch, tmp_path):
     assert len(r_synth.content) > 4096
 
 
+def test_instagram_optimize_mode_and_target_dims(tmp_path, monkeypatch):
+    import backend.core.media_intake as mi
+    import backend.core.publisher as pub
+
+    # Dimensões pares preservando proporção
+    assert pub._instagram_target_dims(1080, 1920, 720) == (720, 1280)
+    assert pub._instagram_target_dims(1920, 1080, 720) == (1280, 720)
+    assert pub._instagram_target_dims(1080, 1920, 540) == (540, 960)
+    assert pub._instagram_target_dims(720, 1280, 720) == (720, 1280)
+
+    sample = tmp_path / "clip.mp4"
+    sample.write_bytes(b"\x00" * (14 * 1024 * 1024))  # 14 MB
+
+    # Vídeo longo (54s, 1080p) -> pré-otimiza direto em compact_720p para evitar timeout de 32s no rupload
+    monkeypatch.setattr(
+        mi,
+        "probe_video",
+        lambda p: {"duration": 54.0, "width": 1080, "height": 1920, "codec": "h264", "has_audio": True},
+    )
+    assert pub._instagram_optimize_mode(sample) == "compact_720p"
+
+    # Vídeo curto (15s, 1080p, 5 MB, h264 + áudio) -> não precisa transcode prévio
+    small = tmp_path / "short.mp4"
+    small.write_bytes(b"\x00" * (5 * 1024 * 1024))
+    monkeypatch.setattr(
+        mi,
+        "probe_video",
+        lambda p: {"duration": 15.0, "width": 1080, "height": 1920, "codec": "h264", "has_audio": True},
+    )
+    assert pub._instagram_optimize_mode(small) is None
+
+    # Vídeo curto sem áudio -> standard (sintetiza faixa AAC silenciosa)
+    monkeypatch.setattr(
+        mi,
+        "probe_video",
+        lambda p: {"duration": 15.0, "width": 1080, "height": 1920, "codec": "h264", "has_audio": False},
+    )
+    assert pub._instagram_optimize_mode(small) == "standard"
+
+
+def test_instagram_reel_recovers_from_rupload_processing_failed_error(tmp_path, monkeypatch):
+    import backend.core.publisher as pub
+
+    src = tmp_path / "long_reel.mp4"
+    src.write_bytes(b"fake-video-1080p")
+
+    transcoded_modes: list[str] = []
+
+    def fake_transcode(src_mp4, out_mp4, mode="standard"):
+        transcoded_modes.append(mode)
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        out_mp4.write_bytes(f"transcoded-{mode}".encode())
+        return out_mp4
+
+    class FakeResp:
+        def __init__(self, code, payload):
+            self.status_code = code
+            self._p = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._p
+
+    upload_attempts = {"n": 0}
+
+    def fake_post(url, data=None, headers=None, content=None, timeout=30.0):
+        if url.endswith("/media"):
+            return FakeResp(200, {"id": f"CID_{upload_attempts['n']}", "uri": f"https://rupload.facebook.com/ig/{upload_attempts['n']}"})
+        if "rupload.facebook.com" in url:
+            upload_attempts["n"] += 1
+            if upload_attempts["n"] == 1:
+                # 1ª tentativa (standard) estoura ProcessingFailedError (400)
+                return FakeResp(
+                    400,
+                    {"debug_info": {"retriable": False, "type": "ProcessingFailedError", "message": "Request processing failed"}},
+                )
+            # 2ª tentativa (compact_720p) passa com 200!
+            assert content == b"transcoded-compact_720p"
+            return FakeResp(200, {"success": True})
+        if url.endswith("/media_publish"):
+            return FakeResp(200, {"id": "IG_PUBLISHED_777"})
+        return FakeResp(404, {})
+
+    def fake_get(url, params=None, timeout=20.0):
+        if "CID_0" in url:
+            return FakeResp(200, {"status_code": "IN_PROGRESS"})
+        return FakeResp(200, {"status_code": "FINISHED"})
+
+    monkeypatch.setattr(pub, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(pub, "_instagram_optimize_mode", lambda p: "standard")
+    monkeypatch.setattr(pub, "_transcode_instagram_safe_mp4", fake_transcode)
+    monkeypatch.setattr(pub.httpx, "post", fake_post)
+    monkeypatch.setattr(pub.httpx, "get", fake_get)
+    monkeypatch.setattr(pub.time, "sleep", lambda s: None)
+
+    pub_id = pub._publish_instagram_reel(src, "Legenda", "178414000", "TOKEN")
+    assert pub_id == "IG_PUBLISHED_777"
+    assert transcoded_modes == ["standard", "compact_720p"]
+    assert upload_attempts["n"] == 2
+
+
+
 
 
