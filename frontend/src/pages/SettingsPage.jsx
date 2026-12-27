@@ -183,17 +183,6 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
           Legendas Virais
         </button>
         <button
-          onClick={() => setSubTab('safety')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-            subTab === 'safety'
-              ? 'bg-emerald-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          Modo Proteção (IP Fixo)
-        </button>
-        <button
           onClick={() => setSubTab('env')}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             subTab === 'env'

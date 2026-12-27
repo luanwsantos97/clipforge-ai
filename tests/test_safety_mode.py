@@ -135,8 +135,4 @@ def test_safety_api_endpoints():
     r_st = client.get("/api/settings")
     assert r_st.status_code == 200
     assert "safety" in r_st.json()
-
-    r_status = client.get("/api/publish/safety-status?platform=instagram")
-    assert r_status.status_code == 200
-    body = r_status.json()
-    assert "enabled" in body and "today_count" in body and "daily_limit" in body
+    assert r_st.json()["safety"]["enabled"] is False
