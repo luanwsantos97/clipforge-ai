@@ -1040,7 +1040,7 @@ def generate_viral_card_headline(
 
     recent_set = {x.strip().lower() for x in (exclude_recent or []) if x and x.strip()}
     ai_dict = ai_cfg or {}
-    call_llm = llm_fn or (generate_json if ai_dict else None)
+    call_llm = llm_fn or ((lambda p, sp, cfg: generate_json(p, sp, cfg, timeout=15.0)) if ai_dict else None)
 
     niche_hint_map = {
         "viagens": "paisagens surreais, vontade absurda de ir, marcar quem levaria, tom bem espontâneo",

@@ -130,7 +130,10 @@ def test_ytdlp_safety_options():
     assert opts["ratelimit"] == 4 * 1024 * 1024
 
 
-def test_safety_api_endpoints():
+def test_safety_api_endpoints(tmp_path, monkeypatch):
+    import backend.core.config as cfg_mod
+
+    monkeypatch.setattr(cfg_mod, "SETTINGS_FILE", tmp_path / "settings.json")
     client = TestClient(app)
     r_st = client.get("/api/settings")
     assert r_st.status_code == 200

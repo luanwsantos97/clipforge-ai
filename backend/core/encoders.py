@@ -41,11 +41,15 @@ def available_encoder_candidates() -> list[tuple[str, str, list[str]]]:
 
 
 def audio_args(measurement: dict[str, float] | None = None) -> list[str]:
+    # Se o áudio for silencioso/mudo (ex.: -inf LUFS), NÃO aplica loudnorm porque o filtro
+    # loudnorm do FFmpeg gera amostras NaN/+-Inf em silêncio absoluto e aborta o encoder AAC!
+    if measurement and (measurement.get("silent") or float(measurement.get("measured_I", 0.0)) <= -65.0):
+        return ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
     flt = LOUDNORM_FILTER
-    if measurement:
+    if measurement and all(k in measurement for k, _ in _LOUDNORM_FIELDS):
         params = "".join(f":{key}={measurement[key]:.2f}" for key, _ in _LOUDNORM_FIELDS)
         flt += params + ":linear=true"
-    return ["-af", flt, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+    return ["-af", flt, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
 
 
 def measure_loudness(media_path: Path, ffmpeg_bin: str | None = None) -> dict[str, float] | None:
@@ -75,10 +79,17 @@ def measure_loudness(media_path: Path, ffmpeg_bin: str | None = None) -> dict[st
         return None
     try:
         data = json.loads(stderr[start_idx : end_idx + 1])
+        raw_i = str(data.get("input_i", "")).strip().lower()
+        if raw_i in ("-inf", "inf", "nan"):
+            return {"silent": 1.0}
         measured = {key: float(data[src]) for key, src in _LOUDNORM_FIELDS}
     except (ValueError, KeyError, TypeError):
         return None
-    return measured if all(math.isfinite(v) for v in measured.values()) else None
+    if not all(math.isfinite(v) for v in measured.values()):
+        return {"silent": 1.0}
+    if measured["measured_I"] <= -65.0:
+        return {"silent": 1.0}
+    return measured
 
 
 def probe_working_encoders(ffmpeg_bin: str | None = None) -> list[dict[str, object]]:

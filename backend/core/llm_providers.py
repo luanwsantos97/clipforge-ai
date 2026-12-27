@@ -106,9 +106,16 @@ def _call_gemini(prompt: str, system_prompt: str, cfg: dict[str, Any], timeout: 
     }
 
     last_err = ""
+    per_try_timeout = min(float(timeout), 35.0) if len(candidates) > 1 else float(timeout)
     for idx, model in enumerate(candidates):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        resp = httpx.post(url, json=payload, timeout=timeout)
+        try:
+            resp = httpx.post(url, json=payload, timeout=per_try_timeout)
+        except httpx.TimeoutException:
+            last_err = f"Gemini ({model}) excedeu tempo limite ({per_try_timeout:.0f}s)."
+            if idx + 1 < len(candidates):
+                continue
+            raise RuntimeError(last_err)
         if resp.status_code == 200:
             data = resp.json()
             candidates_out = data.get("candidates") or []
@@ -118,9 +125,9 @@ def _call_gemini(prompt: str, system_prompt: str, cfg: dict[str, Any], timeout: 
             return "".join(p.get("text", "") for p in parts)
 
         last_err = f"Gemini ({model}) retornou erro ({resp.status_code}): {resp.text[:300]}"
-        # Em 503 (sobrecarga temporária) ou 404 (modelo descontinuado), tenta o próximo fallback
+        # Em 503 (sobrecarga temporária), 429 (cota) ou 404 (modelo descontinuado), tenta o próximo fallback
         if resp.status_code in (404, 429, 503) and idx + 1 < len(candidates):
-            time.sleep(0.8)
+            time.sleep(0.5)
             continue
         raise RuntimeError(last_err)
 

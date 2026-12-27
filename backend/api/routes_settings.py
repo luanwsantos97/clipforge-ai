@@ -365,11 +365,23 @@ def environment_diagnostics() -> dict[str, Any]:
 
 @router.post("/environment/clear-cache")
 def clear_cache() -> dict[str, Any]:
+    """Limpa arquivos temporários de cache e pastas de revisão órfãs, preservando o base.mp4 dos vídeos ativos na Biblioteca."""
     ensure_dirs()
-    freed = _dir_size_bytes(CACHE_DIR)
+    before = _dir_size_bytes(CACHE_DIR)
+    active_clip_ids = {p.stem for p in CLIPS_DIR.glob("*.json")}
+    protected_files = {"server_tray.log", ".restart_requested", ".shutdown_requested"}
+
     for child in CACHE_DIR.iterdir():
+        if child.name in protected_files:
+            continue
+        if child.is_dir() and child.name == "review":
+            for rev_sub in child.iterdir():
+                if rev_sub.is_dir() and rev_sub.name not in active_clip_ids:
+                    shutil.rmtree(rev_sub, ignore_errors=True)
+            continue
         if child.is_dir():
             shutil.rmtree(child, ignore_errors=True)
         else:
             child.unlink(missing_ok=True)
-    return {"freed_bytes": freed}
+    after = _dir_size_bytes(CACHE_DIR)
+    return {"freed_bytes": max(0, before - after)}

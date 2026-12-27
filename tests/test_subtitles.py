@@ -135,3 +135,32 @@ def test_original_and_vertical_layouts_never_crop_or_resize_on_reprocess(tmp_pat
         assert meta["width"] == w
         assert meta["height"] == h
 
+    # 6. Vídeo com faixa de áudio completamente silenciosa (anullsrc) nunca pode quebrar o loudnorm/AAC
+    silent_base = tmp_path / "silent.mp4"
+    silent_out = tmp_path / "silent_out.mp4"
+    silent_thumb = tmp_path / "silent_thumb.jpg"
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=duration=1.0:size=480x854:rate=25",
+            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-t", "1.0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(silent_base),
+        ],
+        check=True,
+    )
+    _render_from_base(
+        base_video=silent_base,
+        out_video=silent_out,
+        thumb_path=silent_thumb,
+        segments=segs,
+        studio_cfg={"layout": "original", "subtitle_enabled": True},
+        brand_cfg={"enabled": False},
+        work_dir=tmp_path,
+        page_template=None,
+        source_crop_box=None,
+    )
+    assert silent_out.exists()
+    smeta = probe_video(silent_out)
+    assert smeta["width"] == 480 and smeta["height"] == 854
+

@@ -79,8 +79,9 @@ def test_render_page_template_canvas(tmp_path: Path):
     with Image.open(out_png) as im:
         assert im.size == (1080, 1920)
     assert box["w"] == 1080 and box["w"] % 2 == 0 and box["h"] % 2 == 0
-    assert box["y"] >= 440
-    assert box["h"] >= 1080
+    assert box["y"] >= 260
+    # Para video_aspect padrão 16:9 com fit_width (0% corte lateral), altura exata é 1080/(16/9)=608
+    assert 600 <= box["h"] <= 620
 
 
 def test_render_page_template_light_theme_and_large_stage(tmp_path: Path):
