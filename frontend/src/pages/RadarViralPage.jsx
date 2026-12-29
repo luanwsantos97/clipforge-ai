@@ -37,10 +37,10 @@ const RADAR_STORAGE_KEY = 'clipforge_radar_state_v2'
 const MIN_VIEWS_PRESETS = [
   { value: 0, label: 'Qualquer' },
   { value: 10_000, label: '10k+' },
-  { value: 50_000, label: '50k+ ⚡' },
-  { value: 100_000, label: '100k+ 🔥' },
-  { value: 500_000, label: '500k+ 🚀' },
-  { value: 1_000_000, label: '1M+ 👑' },
+  { value: 50_000, label: '50k+' },
+  { value: 100_000, label: '100k+' },
+  { value: 500_000, label: '500k+' },
+  { value: 1_000_000, label: '1M+' },
 ]
 
 function loadSavedRadarState() {
@@ -440,13 +440,13 @@ export default function RadarViralPage({
     <div className="space-y-6">
       {/* Sub-abas */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#131317] border border-white/[0.08]">
           <button
             onClick={() => setSubTab('discover')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               subTab === 'discover'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+                : 'text-[#9B978F] hover:text-[#F4F1EA]'
             }`}
           >
             <Radar className="w-3.5 h-3.5" />
@@ -454,10 +454,10 @@ export default function RadarViralPage({
           </button>
           <button
             onClick={() => setSubTab('monitored')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               subTab === 'monitored'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+                : 'text-[#9B978F] hover:text-[#F4F1EA]'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -465,10 +465,10 @@ export default function RadarViralPage({
           </button>
           <button
             onClick={() => setSubTab('batch_links')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
               subTab === 'batch_links'
-                ? 'bg-violet-600 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+                : 'text-[#9B978F] hover:text-[#F4F1EA]'
             }`}
           >
             <ListPlus className="w-3.5 h-3.5" />
@@ -476,9 +476,9 @@ export default function RadarViralPage({
           </button>
         </div>
 
-        <div className="text-xs text-zinc-400">
+        <div className="text-xs text-[#9B978F]">
           Página ativa:{' '}
-          <strong className="text-zinc-100">
+          <strong className="text-[#F4F1EA]">
             {activeProfile ? `${activeProfile.name} (${activeProfile.handle})` : 'Nenhuma selecionada'}
           </strong>
         </div>
@@ -797,20 +797,20 @@ export default function RadarViralPage({
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                      placeholder="Termo específico opcional..."
+                      placeholder="Termo opcional..."
                       className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-10 pr-3 py-2.5 text-sm"
                     />
                   </div>
                   <select
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
-                    className="sm:col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-2 py-2.5 text-xs font-semibold text-violet-200"
+                    className="sm:col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-xs font-semibold text-zinc-100 whitespace-nowrap"
                     title="Idioma dos vídeos virais buscados"
                   >
-                    <option value="pt">Português BR</option>
-                    <option value="en">Inglês (Gringa)</option>
-                    <option value="es">Espanhol</option>
-                    <option value="all">Global (Todos)</option>
+                    <option value="pt">PT-BR</option>
+                    <option value="en">EN · Gringa</option>
+                    <option value="es">ES · Español</option>
+                    <option value="all">Global</option>
                   </select>
                   <select
                     value={source}
@@ -865,10 +865,10 @@ export default function RadarViralPage({
                   <button
                     onClick={() => handleSearch({ resetPage: true })}
                     disabled={searching}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-xl btn-ivory text-xs cursor-pointer disabled:opacity-50"
                   >
                     {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                    {searching ? 'Buscando melhores vídeos...' : `Buscar até ${limit} Vídeos`}
+                    {searching ? 'Buscando virais...' : `Buscar até ${limit} Vídeos`}
                   </button>
                   {results.length > 0 && (
                     <button
@@ -1467,7 +1467,7 @@ export default function RadarViralPage({
                       type="text"
                       value={headerText}
                       onChange={(e) => setHeaderText(e.target.value)}
-                      placeholder="Vazio = frase apelativa gerada automaticamente..."
+                      placeholder="Vazio = frase apelativa automática..."
                       className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
                     />
                   </div>
@@ -1538,10 +1538,10 @@ export default function RadarViralPage({
               <button
                 onClick={handleStartBatch}
                 disabled={startingBatch || Boolean(status?.running) || effectiveBatchSources.length === 0}
-                className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-40 text-white text-sm font-semibold cursor-pointer shadow-lg shadow-violet-600/20"
+                className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl btn-ember disabled:opacity-40 text-sm cursor-pointer"
               >
                 {startingBatch ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
-                Baixar & Adaptar ({effectiveBatchSources.length})
+                Baixar &amp; Adaptar ({effectiveBatchSources.length})
               </button>
             </div>
           </div>

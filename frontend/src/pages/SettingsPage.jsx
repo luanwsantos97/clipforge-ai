@@ -148,24 +148,24 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
 
   return (
     <div className="space-y-5">
-      <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+      <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#131317] border border-white/[0.08]">
         <button
           onClick={() => setSubTab('ai')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
             subTab === 'ai'
-              ? 'bg-violet-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
+              ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+              : 'text-[#9B978F] hover:text-[#F4F1EA]'
           }`}
         >
           <Cpu className="w-3.5 h-3.5" />
-          IA & Transcrição
+          IA &amp; Transcrição
         </button>
         <button
           onClick={() => setSubTab('radar')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
             subTab === 'radar'
-              ? 'bg-violet-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
+              ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+              : 'text-[#9B978F] hover:text-[#F4F1EA]'
           }`}
         >
           <Radar className="w-3.5 h-3.5" />
@@ -173,10 +173,10 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
         </button>
         <button
           onClick={() => setSubTab('viral')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
             subTab === 'viral'
-              ? 'bg-amber-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
+              ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+              : 'text-[#9B978F] hover:text-[#F4F1EA]'
           }`}
         >
           <Flame className="w-3.5 h-3.5" />
@@ -184,14 +184,14 @@ export default function SettingsPage({ settings, initialSubTab = 'ai', onSetting
         </button>
         <button
           onClick={() => setSubTab('env')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
             subTab === 'env'
-              ? 'bg-violet-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
+              ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+              : 'text-[#9B978F] hover:text-[#F4F1EA]'
           }`}
         >
           <Activity className="w-3.5 h-3.5" />
-          Sistema, GPU & Cache
+          Sistema, GPU &amp; Cache
         </button>
       </div>
 

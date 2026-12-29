@@ -41,26 +41,26 @@ export default function AdaptHubPage({
         ]}
         tip="Dica: em Configurações → Fontes do Radar você pode adicionar chaves gratuitas do Pexels e Pixabay para liberar milhares de vídeos Full HD sem copyright."
       />
-      <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+      <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#131317] border border-white/[0.08]">
         <button
           type="button"
           onClick={() => setTab('radar')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
             tab === 'radar'
-              ? 'bg-sky-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
+              ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+              : 'text-[#9B978F] hover:text-[#F4F1EA]'
           }`}
         >
           <Radar className="w-3.5 h-3.5" />
-          Descobrir no Radar & Lote
+          Descobrir no Radar &amp; Lote
         </button>
         <button
           type="button"
           onClick={() => setTab('direct_link')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
             tab === 'direct_link'
-              ? 'bg-sky-600 text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
+              ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+              : 'text-[#9B978F] hover:text-[#F4F1EA]'
           }`}
         >
           <Link2 className="w-3.5 h-3.5" />

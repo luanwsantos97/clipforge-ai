@@ -7,8 +7,8 @@ import {
   Sliders,
   CalendarClock,
   LayoutTemplate,
+  ArrowUpRight,
   ArrowRight,
-  Sparkles,
   ShieldCheck,
   Cloud,
   Flame,
@@ -25,8 +25,23 @@ import {
   Loader2,
   Play,
   Send,
+  TrendingUp,
 } from 'lucide-react'
 import { api } from '../api/client'
+
+function getTimeGreeting() {
+  const h = new Date().getHours()
+  if (h < 12) return 'Bom dia'
+  if (h < 18) return 'Boa tarde'
+  return 'Boa noite'
+}
+
+function formatTimecode(sec) {
+  const s = Math.max(0, Math.round(Number(sec || 0)))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+}
 
 export default function HomeHubPage({
   settings,
@@ -83,33 +98,33 @@ export default function HomeHubPage({
     {
       id: 'ai',
       done: hasAiText,
-      title: '1. Motor de IA',
-      desc: hasAiText ? `Ativo: ${(ai.provider || 'ollama').toUpperCase()}` : 'Cole sua chave grátis do Gemini ou use Ollama.',
+      title: 'Motor de IA',
+      desc: hasAiText ? `Ativo: ${(ai.provider || 'ollama').toUpperCase()}` : 'Conecte Gemini, OpenAI, Groq ou Ollama.',
       cta: hasAiText ? 'Ajustar' : 'Configurar',
       action: () => onNavigate('settings'),
     },
     {
       id: 'page',
       done: hasPage,
-      title: '2. Página & Marca',
-      desc: hasPage ? `${profiles.length} perfil(is) · ${activeProfile?.name || '—'}` : 'Crie nome, logo IA e capa Reels.',
-      cta: hasPage ? 'Gerenciar' : 'Criar Página',
+      title: 'Página & Identidade',
+      desc: hasPage ? `${profiles.length} perfil(is) · ${activeProfile?.name || '—'}` : 'Defina nome, avatar e capa de Reels.',
+      cta: hasPage ? 'Gerenciar' : 'Criar',
       action: () => onNavigate('pages'),
     },
     {
       id: 'social',
       done: hasSocialConnected,
-      title: '3. Redes & Token ♾️',
-      desc: igOk && fbOk ? 'Instagram + Facebook conectados!' : hasSocialConnected ? 'Conectado parcialmente — verifique no Raio-X.' : 'Conecte IG + FB com 1 único App Meta.',
-      cta: hasSocialConnected ? 'Raio-X / Editar' : 'Abrir Assistente',
+      title: 'Conexão Meta Permanente',
+      desc: igOk && fbOk ? 'Instagram + Facebook prontos.' : hasSocialConnected ? 'Conectado parcialmente.' : 'Conecte IG + FB em 5 passos guiados.',
+      cta: hasSocialConnected ? 'Raio-X' : 'Conectar',
       action: () => (onOpenConnectWizard ? onOpenConnectWizard() : onNavigate('pages')),
     },
     {
       id: 'img_ai',
       done: hasFastImageApi,
-      title: '4. Imagens & Séries IA',
-      desc: hasFastImageApi ? 'Pronto para gerar cenas e posts!' : 'Ative Gemini, Cloudflare FLUX ou Flow.',
-      cta: 'Ver Motores',
+      title: 'Geração de Cenas IA',
+      desc: hasFastImageApi ? 'Pronto para séries e posts 4:5.' : 'Configure Gemini ou Cloudflare FLUX.',
+      cta: 'Motores',
       action: () => onNavigate('settings'),
     },
   ]
@@ -135,7 +150,7 @@ export default function HomeHubPage({
       const imgList = imgRes.posts || []
       const jobsList = jRes.jobs || []
       const autoList = aRes.rules || aRes.automations || []
-      setRecentClips(clipsList.slice(0, 4))
+      setRecentClips(clipsList.slice(0, 6))
       setStats({
         clips: clipsList.filter((c) => !c.mode || c.mode === 'clips').length,
         adapted: clipsList.filter((c) => c.mode === 'full_video').length,
@@ -182,7 +197,7 @@ export default function HomeHubPage({
         apply_page_template: false,
       })
       setQuickUrl('')
-      notify?.('Download iniciado! Acompanhe o progresso na fila abaixo.')
+      notify?.('Download iniciado! Acompanhe o progresso na fila.')
       onNavigate('downloader')
     } catch (err) {
       notify?.(err.message || 'Falha ao iniciar download.', 'error')
@@ -191,156 +206,91 @@ export default function HomeHubPage({
     }
   }
 
-  const FACTORIES = [
-    {
-      id: 'clips_factory',
-      badge: '01 · CORTES IA',
-      idealFor: 'YouTube, Podcasts & Desenhos',
-      title: 'Cortes de Vídeos Longos',
-      desc: 'Busque episódios mais vistos ou cole um link longo. A IA encontra os melhores trechos e corta em 9:16 com legendas.',
-      cta: 'Gerar Cortes',
-      countLabel: `${stats.clips} corte(s)`,
-      icon: Scissors,
-      accent: 'from-violet-600 to-indigo-600',
-      borderHover: 'hover:border-violet-500/55',
-      badgeCls: 'bg-violet-500/15 text-violet-200 border-violet-500/30',
-    },
-    {
-      id: 'adapt_hub',
-      badge: '02 · RADAR VIRAL',
-      idealFor: 'Viagens, Humor, Fé & Receitas',
-      title: 'Radar Viral & Adaptação',
-      desc: 'Encontre vídeos em alta ordenados por views em 9:16 ou 16:9, aplique card branco/preto sem cortar laterais e gancho IA.',
-      cta: 'Abrir Radar',
-      countLabel: `${stats.adapted} adaptado(s)`,
-      icon: Radar,
-      accent: 'from-sky-500 to-cyan-600',
-      borderHover: 'hover:border-sky-500/55',
-      badgeCls: 'bg-sky-500/15 text-sky-200 border-sky-500/30',
-    },
-    {
-      id: 'ai_series',
-      badge: '03 · ORIGINAL IA',
-      idealFor: 'Novelas, Humor Cartoon & Retrô',
-      title: 'Novelas & Séries IA',
-      desc: 'Crie séries originais em capítulos (100% sem copyright) com Voz IA, trilha musical e movimento 3D cinematográfico.',
-      cta: 'Criar Série IA',
-      countLabel: `${stats.seriesProjects} série(s) · ${stats.aiSeriesClips} cap.`,
-      icon: Clapperboard,
-      accent: 'from-fuchsia-600 to-pink-600',
-      borderHover: 'hover:border-fuchsia-500/55',
-      badgeCls: 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/30',
-    },
-    {
-      id: 'image_posts',
-      badge: '04 · EDITORIAL 4:5',
-      idealFor: '195 Países + 27 Estados BR',
-      title: 'Posts de Imagem',
-      desc: 'Curiosidades reais com fontes verificadas sobre qualquer lugar do mundo em cards 4:5 prontos para engajar.',
-      cta: 'Criar Post',
-      countLabel: `${stats.imagePosts} post(s)`,
-      icon: ImageIcon,
-      accent: 'from-emerald-500 to-teal-600',
-      borderHover: 'hover:border-emerald-500/55',
-      badgeCls: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30',
-    },
-    {
-      id: 'downloader',
-      badge: '05 · DOWNLOADER',
-      idealFor: 'TikTok, IG, FB & YouTube',
-      title: 'Baixar Vídeos Limpos',
-      desc: 'Salve vídeos direto na Biblioteca sem metadados EXIF, preservando 100% da resolução original para legendar ou postar.',
-      cta: 'Baixar Agora',
-      countLabel: `${stats.downloaded} baixado(s)`,
-      icon: Download,
-      accent: 'from-cyan-500 to-blue-600',
-      borderHover: 'hover:border-cyan-500/55',
-      badgeCls: 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30',
-    },
-  ]
-
   return (
-    <div className="space-y-6">
-      {/* 1. HERO ESTILO OPUSCLIP — Entrada Rápida por Link + Métricas */}
-      <div
-        data-tour="quick-drop"
-        className="relative overflow-hidden rounded-3xl surface-elevated border border-violet-500/25 p-6 sm:p-7 space-y-5"
-      >
-        <div className="pointer-events-none absolute -top-28 -right-24 w-80 h-80 rounded-full bg-fuchsia-600/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-28 -left-24 w-72 h-72 rounded-full bg-violet-600/15 blur-3xl" />
-
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-violet-200 bg-violet-500/15 border border-violet-400/30 px-3 py-0.5 rounded-full">
-                <Sparkles className="w-3 h-3 text-violet-300" />
-                ClipForge AI Studio Pro
+    <div className="space-y-8">
+      {/* =====================================================================
+          1. EDITORIAL MASTHEAD + PRECISION INTAKE DECK
+          ===================================================================== */}
+      <section className="space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="space-y-3 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono uppercase tracking-[0.14em] text-[#9B978F]">
+              <span className="inline-flex items-center gap-1.5 text-[#FF7C59]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FF5A36]" />
+                {getTimeGreeting()}
+                {activeProfile?.name ? ` · ${activeProfile.name}` : ''}
               </span>
+              <span className="text-[#343338]">/</span>
+              <span>Estúdio Local</span>
               {onStartTour && (
-                <button
-                  type="button"
-                  onClick={onStartTour}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-200 hover:text-white bg-white/5 hover:bg-violet-600/25 border border-white/10 hover:border-violet-400/50 px-3 py-0.5 rounded-full cursor-pointer transition-all"
-                >
-                  <Compass className="w-3 h-3 text-violet-400" />
-                  Tour Interativo (1 min)
-                </button>
-              )}
-              {onOpenConnectWizard && (
-                <button
-                  type="button"
-                  onClick={onOpenConnectWizard}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200 hover:text-white bg-emerald-500/10 hover:bg-emerald-500/25 border border-emerald-500/30 px-3 py-0.5 rounded-full cursor-pointer transition-all"
-                >
-                  <PlugZap className="w-3 h-3 text-emerald-400" />
-                  Assistente Meta Pro
-                </button>
+                <>
+                  <span className="text-[#343338]">/</span>
+                  <button
+                    type="button"
+                    onClick={onStartTour}
+                    className="inline-flex items-center gap-1 text-[#CAC5BC] hover:text-[#F4F1EA] cursor-pointer transition-colors normal-case font-sans tracking-normal font-medium"
+                  >
+                    <Compass className="w-3 h-3 text-[#FF7C59]" />
+                    Tour de 1 min
+                  </button>
+                </>
               )}
             </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
-              Crie, legende e publique em escala — tudo em um só lugar.
+
+            <h2 className="text-3xl sm:text-[40px] font-bold text-[#F4F1EA] leading-[1.06] tracking-[-0.03em]">
+              Produza e distribua em escala,{' '}
+              <span className="editorial-serif italic font-normal text-[#FF7C59] tracking-normal">
+                sem perder a assinatura.
+              </span>
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-              Cole um link abaixo para cortar ou baixar agora, ou escolha uma das <strong className="text-zinc-200">5 fábricas</strong>. Seus vídeos saem sem metadados e prontos para Instagram, Facebook, TikTok e YouTube.
-            </p>
           </div>
 
-          {/* KPIs Rápidos */}
-          <div className="grid grid-cols-3 gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('gallery')}
-              className="px-4 py-3 rounded-2xl bg-black/45 border border-white/8 hover:border-violet-500/50 text-left cursor-pointer transition-all hover:-translate-y-0.5"
-            >
-              <div className="text-2xl font-extrabold font-mono text-white">{totalVideos}</div>
-              <div className="text-[11px] text-zinc-400 mt-0.5">Biblioteca</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('publish')}
-              className="px-4 py-3 rounded-2xl bg-black/45 border border-white/8 hover:border-sky-500/50 text-left cursor-pointer transition-all hover:-translate-y-0.5"
-            >
-              <div className="text-2xl font-extrabold font-mono text-sky-300 flex items-center gap-1">
-                {stats.scheduledTotal}
-                {stats.scheduledCloud > 0 && <Cloud className="w-4 h-4 text-sky-400" />}
-              </div>
-              <div className="text-[11px] text-zinc-400 mt-0.5">Na Agenda</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('automations')}
-              className="px-4 py-3 rounded-2xl bg-black/45 border border-white/8 hover:border-emerald-500/50 text-left cursor-pointer transition-all hover:-translate-y-0.5"
-            >
-              <div className="text-2xl font-extrabold font-mono text-emerald-300">{stats.automationsActive}</div>
-              <div className="text-[11px] text-zinc-400 mt-0.5">Automações</div>
-            </button>
+          {/* Telemetria Editorial com divisores hairline (zero cards pesados) */}
+          <div className="flex flex-wrap items-center gap-6 sm:gap-7 pb-1 border-t lg:border-t-0 pt-4 lg:pt-0 border-white/[0.07]">
+            {[
+              { label: 'Biblioteca', value: totalVideos, tab: 'gallery', accent: 'text-[#F4F1EA]' },
+              {
+                label: 'Na Agenda',
+                value: stats.scheduledTotal,
+                tab: 'publish',
+                accent: stats.scheduledTotal > 0 ? 'text-sky-300' : 'text-[#F4F1EA]',
+                cloud: stats.scheduledCloud > 0,
+              },
+              {
+                label: 'Automações',
+                value: stats.automationsActive,
+                tab: 'automations',
+                accent: stats.automationsActive > 0 ? 'text-emerald-300' : 'text-[#F4F1EA]',
+              },
+              { label: 'Posts 4:5', value: stats.imagePosts, tab: 'image_posts', accent: 'text-[#F4F1EA]' },
+            ].map((m, idx) => (
+              <button
+                key={m.label}
+                type="button"
+                onClick={() => onNavigate(m.tab)}
+                className={`group text-left cursor-pointer ${
+                  idx > 0 ? 'pl-6 sm:pl-7 border-l border-white/[0.08]' : ''
+                }`}
+              >
+                <div className={`text-2xl sm:text-[28px] font-mono font-semibold tabular-nums leading-none flex items-center gap-1.5 ${m.accent} group-hover:text-white transition-colors`}>
+                  {m.value}
+                  {m.cloud && <Cloud className="w-4 h-4 text-sky-400" />}
+                </div>
+                <div className="text-[11px] text-[#726F69] group-hover:text-[#CAC5BC] mt-1.5 transition-colors">
+                  {m.label}
+                </div>
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Barra Rápida estilo OpusClip: Cole um link e aja em 1 clique */}
-        <div className="relative p-2 rounded-2xl bg-black/55 border border-white/10 focus-within:border-violet-500/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 transition-colors">
-          <div className="flex items-center gap-2.5 flex-1 px-2.5">
-            <Link2 className="w-4 h-4 text-violet-400 shrink-0" />
+        {/* Deck de Entrada Rápida por Link */}
+        <div
+          data-tour="quick-drop"
+          className="rounded-2xl bg-[#131317] border border-white/[0.11] focus-within:border-[#FF5A36]/55 p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shadow-[0_14px_40px_rgba(0,0,0,0.45)] transition-colors"
+        >
+          <div className="flex items-center gap-3 flex-1 px-3">
+            <Link2 className="w-4 h-4 text-[#FF5A36] shrink-0" />
             <input
               type="text"
               value={quickUrl}
@@ -348,8 +298,8 @@ export default function HomeHubPage({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && quickUrl.trim()) handleQuickDownload()
               }}
-              placeholder="Cole um link do YouTube, Instagram Reels, TikTok ou Facebook..."
-              className="flex-1 bg-transparent py-2 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+              placeholder="Cole um link do YouTube, Instagram Reels, TikTok ou Facebook para agir agora..."
+              className="flex-1 bg-transparent py-2.5 text-sm text-[#F4F1EA] placeholder:text-[#66635E] focus:outline-none focus:shadow-none"
             />
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -357,325 +307,485 @@ export default function HomeHubPage({
               type="button"
               onClick={handleQuickDownload}
               disabled={downloadingQuick}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-zinc-100 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1D1D23] hover:bg-[#25252D] border border-white/[0.09] text-[#E5E1D8] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50"
             >
-              {downloadingQuick ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5 text-cyan-400" />}
+              {downloadingQuick ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5 text-[#9B978F]" />
+              )}
               Baixar Limpo
             </button>
             <button
               type="button"
               onClick={handleQuickCut}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-violet-950/60 cursor-pointer transition-all"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl btn-ivory text-xs cursor-pointer"
             >
               <Scissors className="w-3.5 h-3.5" />
-              Gerar Cortes IA
+              Gerar Cortes 9:16
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* 2. PAINEL DE SAÚDE DAS CONEXÕES DA PÁGINA ATIVA (ESTILO METRICOOL / MLABS) */}
-      <div className="rounded-2xl glass-panel border border-white/8 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
-          {activeProfile?.avatar_filename ? (
-            <img
-              src={`/api/viral/avatar/${activeProfile.avatar_filename}`}
-              alt=""
-              className="w-9 h-9 rounded-full object-cover ring-2 ring-violet-500/40 shrink-0"
-            />
-          ) : (
-            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-violet-600/40 to-fuchsia-600/40 flex items-center justify-center text-xs font-bold text-white shrink-0">
-              {(activeProfile?.name || 'P')[0].toUpperCase()}
+      {/* =====================================================================
+          2. ASYMMETRIC BENTO GRID — AS 5 FÁBRICAS DE PRODUÇÃO
+          ===================================================================== */}
+      <section className="space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#726F69]">
+              Fábricas de Produção
+            </span>
+            <span className="text-[10px] font-mono text-[#52504C]">01 — 05</span>
+          </div>
+          <span className="hidden sm:inline text-[11px] text-[#726F69]">
+            Atalho global <span className="kbd-chip ml-1">Ctrl K</span>
+          </span>
+        </div>
+
+        {/* Linha 1: Duas Fábricas Protagonistas (7 + 5 colunas) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* HERO 01: RADAR VIRAL PRO (7 cols) */}
+          <div
+            onClick={() => onNavigate('adapt_hub')}
+            className="lg:col-span-7 group relative overflow-hidden rounded-2xl bg-[#141418] studio-grid-bg border border-white/[0.09] hover:border-[#FF5A36]/50 p-6 flex flex-col justify-between gap-6 cursor-pointer transition-all duration-200 hover:shadow-[0_20px_50px_rgba(0,0,0,0.5)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-2 max-w-md">
+                <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
+                  <span className="text-[#FF5A36] font-semibold">01 · RADAR VIRAL PRO</span>
+                  <span className="text-[#343338]">•</span>
+                  <span className="text-[#9B978F]">23 nichos calibrados</span>
+                </div>
+                <h3 className="text-xl sm:text-2xl font-bold text-[#F4F1EA] leading-tight">
+                  Mineração de virais prontos para repost
+                </h3>
+                <p className="text-xs sm:text-[13px] text-[#9B978F] leading-relaxed">
+                  Extraia Shorts e vídeos reais acima de <strong className="text-[#E5E1D8]">100k a 100M+ views</strong> com piso configurável, modo anti-spam e adaptação em lote com card branco ou preto.
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#1C1C22] border border-white/[0.09] group-hover:border-[#FF5A36]/40 flex items-center justify-center shrink-0 transition-colors">
+                <Radar className="w-5 h-5 text-[#FF5A36]" />
+              </div>
             </div>
-          )}
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-white truncate">
-              {activeProfile ? `${activeProfile.name} (${activeProfile.handle})` : 'Nenhuma página configurada'}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+
+            {/* Micro-preview editorial do ranking viral (zero ícone genérico) */}
+            <div className="grid grid-cols-3 gap-2">
               {[
-                { label: 'Instagram', ok: igOk },
-                { label: 'Facebook', ok: fbOk },
-                { label: 'TikTok', ok: ttOk },
-                { label: 'YouTube', ok: ytOk },
-                { label: `IA: ${(ai.provider || 'ollama').toUpperCase()}`, ok: hasAiText },
-              ].map((net) => (
-                <span
-                  key={net.label}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    net.ok
-                      ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-300'
-                      : 'bg-zinc-900/90 border-white/8 text-zinc-500'
-                  }`}
+                { tier: 'MEGA', views: '12.0M', niche: 'Religião & Fé', bar: 'w-[92%] bg-amber-400' },
+                { tier: 'MEGA', views: '74.0M', niche: 'Viagens 4K', bar: 'w-[98%] bg-[#FF5A36]' },
+                { tier: 'VIRAL', views: '4.4M', niche: 'Receitas & Humor', bar: 'w-[76%] bg-emerald-400' },
+              ].map((row) => (
+                <div
+                  key={row.niche}
+                  className="rounded-xl bg-[#0D0D10]/90 border border-white/[0.06] px-3 py-2.5 space-y-1.5"
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${net.ok ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-                  {net.label}
-                </span>
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-[#726F69]">{row.tier}</span>
+                    <span className="text-[#F4F1EA] font-semibold tabular-nums inline-flex items-center gap-0.5">
+                      <TrendingUp className="w-2.5 h-2.5 text-[#FF5A36]" />
+                      {row.views}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-medium text-[#CAC5BC] truncate">{row.niche}</div>
+                  <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                    <div className={`h-full rounded-full ${row.bar}`} />
+                  </div>
+                </div>
               ))}
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-white/[0.07]">
+              <span className="text-[11px] font-mono text-[#726F69] tabular-nums">
+                {stats.adapted} adaptado(s) na biblioteca
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F4F1EA] group-hover:text-[#FF7C59] transition-colors">
+                Abrir Radar Viral
+                <ArrowUpRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+          </div>
+
+          {/* HERO 02: CORTES DE VÍDEOS LONGOS (5 cols) */}
+          <div
+            onClick={() => onNavigate('clips_factory')}
+            className="lg:col-span-5 group relative overflow-hidden rounded-2xl bg-[#141418] border border-white/[0.09] hover:border-white/[0.2] p-6 flex flex-col justify-between gap-6 cursor-pointer transition-all duration-200 hover:shadow-[0_20px_50px_rgba(0,0,0,0.5)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-2">
+                <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#9B978F]">
+                  02 · CORTES IA · 9:16
+                </div>
+                <h3 className="text-xl font-bold text-[#F4F1EA] leading-tight">
+                  Cortes de Vídeos Longos
+                </h3>
+                <p className="text-xs sm:text-[13px] text-[#9B978F] leading-relaxed">
+                  YouTube, podcasts e episódios clássicos transformados em cortes verticais precisos com legendas sincronizadas por palavra.
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#1C1C22] border border-white/[0.09] flex items-center justify-center shrink-0">
+                <Scissors className="w-4 h-4 text-[#F4F1EA]" />
+              </div>
+            </div>
+
+            {/* Motivo gráfico minimalista de timeline de corte */}
+            <div className="rounded-xl bg-[#0D0D10] border border-white/[0.06] p-3 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-mono text-[#726F69]">
+                <span>TIMELINE · WHISPER LARGE-V3</span>
+                <span className="text-[#FF7C59]">00:14 — 00:48</span>
+              </div>
+              <div className="h-7 flex items-center gap-[3px] px-1">
+                {[28, 45, 32, 70, 88, 95, 62, 78, 92, 55, 40, 84, 96, 72, 60, 48, 35, 68, 80, 42, 30, 52, 64, 38].map((h, i) => (
+                  <span
+                    key={i}
+                    style={{ height: `${h}%` }}
+                    className={`flex-1 rounded-full ${
+                      i >= 3 && i <= 14 ? 'bg-[#FF5A36]/85' : 'bg-white/[0.12]'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-white/[0.07]">
+              <span className="text-[11px] font-mono text-[#726F69] tabular-nums">
+                {stats.clips} corte(s) gerado(s)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F4F1EA] group-hover:text-[#FF7C59] transition-colors">
+                Gerar Cortes
+                <ArrowUpRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => (onOpenConnectWizard ? onOpenConnectWizard() : onNavigate('pages'))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/35 text-emerald-200 text-xs font-semibold cursor-pointer transition-colors"
-          >
-            <PlugZap className="w-3.5 h-3.5 text-emerald-400" />
-            {igOk && fbOk ? 'Raio-X & Conexões' : 'Conectar Instagram + Facebook'}
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('pages')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs font-medium cursor-pointer transition-colors"
-          >
-            <LayoutTemplate className="w-3.5 h-3.5 text-zinc-400" />
-            Gerenciar Páginas
-          </button>
-        </div>
-      </div>
-
-      {/* 3. AS 5 FÁBRICAS DE CONTEÚDO */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-            Fábricas de Produção
-          </h3>
-          <span className="text-[11px] text-zinc-500">
-            Pressione <span className="kbd-chip">Ctrl+K</span> para acesso instantâneo
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
-          {FACTORIES.map((f) => {
-            const Icon = f.icon
+        {/* Linha 2: Três Decks Complementares (4 + 4 + 4 colunas) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            {
+              id: 'ai_series',
+              num: '03',
+              tag: '100% ORIGINAL',
+              title: 'Novelas & Séries IA',
+              desc: 'Histórias em capítulos e gerador retrô 50s–2000s com personagens fixos, narração IA e trilha.',
+              meta: `${stats.seriesProjects} série(s) · ${stats.aiSeriesClips} cap.`,
+              icon: Clapperboard,
+            },
+            {
+              id: 'image_posts',
+              num: '04',
+              tag: 'EDITORIAL 4:5',
+              title: 'Posts de Imagem',
+              desc: 'Curiosidades verificadas com fontes reais de 195 países e 27 estados brasileiros prontas para feed.',
+              meta: `${stats.imagePosts} post(s) criado(s)`,
+              icon: ImageIcon,
+            },
+            {
+              id: 'downloader',
+              num: '05',
+              tag: 'MP4 LIMPO',
+              title: 'Downloader Direto',
+              desc: 'Baixe de TikTok, YouTube, Instagram e Facebook sem metadados EXIF direto para a Biblioteca.',
+              meta: `${stats.downloaded} vídeo(s) baixado(s)`,
+              icon: Download,
+            },
+          ].map((deck) => {
+            const Icon = deck.icon
             return (
               <div
-                key={f.id}
-                onClick={() => onNavigate(f.id)}
-                className={`group rounded-2xl glass-panel border border-white/8 ${f.borderHover} p-4 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-2xl`}
+                key={deck.id}
+                onClick={() => onNavigate(deck.id)}
+                className="group rounded-2xl studio-card p-5 flex flex-col justify-between gap-5 cursor-pointer hover:bg-[#17171C]"
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${f.badgeCls}`}>
-                      {f.badge}
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#726F69]">
+                      {deck.num} · {deck.tag}
                     </span>
-                    <div
-                      className={`w-9 h-9 rounded-xl bg-gradient-to-br ${f.accent} flex items-center justify-center shadow-lg shrink-0 group-hover:scale-105 transition-transform`}
-                    >
-                      <Icon className="w-4 h-4 text-white" />
-                    </div>
+                    <Icon className="w-4 h-4 text-[#9B978F] group-hover:text-[#FF5A36] transition-colors" />
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white group-hover:text-violet-200 transition-colors">
-                      {f.title}
-                    </h4>
-                    <div className="text-[10px] text-zinc-500 mt-0.5">{f.idealFor}</div>
-                    <p className="text-[11px] text-zinc-300/85 mt-2 leading-relaxed">{f.desc}</p>
-                  </div>
+                  <h4 className="text-base font-bold text-[#F4F1EA]">{deck.title}</h4>
+                  <p className="text-xs text-[#9B978F] leading-relaxed">{deck.desc}</p>
                 </div>
 
-                <div className="pt-2.5 border-t border-white/6 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono text-zinc-400">{f.countLabel}</span>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-300 group-hover:text-white transition-colors">
-                    {f.cta}
-                    <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+                <div className="flex items-center justify-between pt-3 border-t border-white/[0.06]">
+                  <span className="text-[11px] font-mono text-[#726F69] tabular-nums">{deck.meta}</span>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#CAC5BC] group-hover:text-[#F4F1EA] transition-colors">
+                    Abrir
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </div>
               </div>
             )
           })}
         </div>
-      </div>
+      </section>
 
-      {/* 4. PROJETOS RECENTES (ESTILO CAPCUT WEB / OPUSCLIP) */}
-      {recentClips.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-              <Film className="w-3.5 h-3.5 text-violet-400" />
-              Projetos Recentes na Biblioteca
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigate('gallery')}
-              className="text-xs font-semibold text-violet-300 hover:text-violet-200 inline-flex items-center gap-1 cursor-pointer"
-            >
-              Ver todos ({totalVideos}) <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {recentClips.map((c) => {
-              const label = (c.page_template?.header_text || '').trim() || c.title || c.id
-              return (
-                <div
-                  key={c.id}
-                  className="group rounded-2xl glass-panel border border-white/8 hover:border-violet-500/45 overflow-hidden flex flex-col transition-all"
-                >
-                  <div
-                    onClick={() => onNavigate('gallery')}
-                    className="relative h-36 bg-black overflow-hidden cursor-pointer flex items-center justify-center"
-                  >
-                    {c.thumb_url ? (
-                      <img
-                        src={c.thumb_url}
-                        alt={label}
-                        className="w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <Play className="w-7 h-7 text-zinc-600" />
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                    <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/10 text-[10px] font-mono text-zinc-200">
-                      {c.duration || 0}s
-                    </span>
-                    {c.published && (
-                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/50 text-[9px] font-bold text-emerald-300">
-                        ✓ PUBLICADO
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
-                    <div className="text-xs font-semibold text-zinc-100 line-clamp-2 leading-snug">
-                      {label}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
+      {/* =====================================================================
+          3. WORKSPACE INFERIOR (8 cols Filmstrip + 4 cols Saúde & Checklist)
+          ===================================================================== */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Coluna Esquerda (8 cols): Contact Sheet de Projetos + Atalhos de Pós */}
+        <div className="xl:col-span-8 space-y-5">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#726F69]">
+                Projetos Recentes na Biblioteca
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigate('gallery')}
+                className="text-xs font-semibold text-[#CAC5BC] hover:text-[#F4F1EA] inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                Abrir Biblioteca ({totalVideos}) <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {recentClips.length === 0 ? (
+              <div className="rounded-2xl studio-card p-10 text-center space-y-2.5">
+                <Film className="w-6 h-6 text-[#52504C] mx-auto" />
+                <div className="text-sm font-semibold text-[#E5E1D8]">Sua biblioteca está pronta para o primeiro corte</div>
+                <p className="text-xs text-[#726F69] max-w-md mx-auto">
+                  Cole um link acima ou abra o Radar Viral para minerar seus primeiros vídeos de alto alcance.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {recentClips.map((c) => {
+                  const label = (c.page_template?.header_text || '').trim() || c.title || c.id
+                  return (
+                    <div
+                      key={c.id}
+                      className="group rounded-2xl studio-card overflow-hidden flex flex-col"
+                    >
+                      <div
                         onClick={() => onNavigate('gallery')}
-                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/8 text-[11px] font-medium text-zinc-200 cursor-pointer"
+                        className="relative h-40 bg-[#08080A] overflow-hidden cursor-pointer flex items-center justify-center"
                       >
-                        Editar / Legendas
-                      </button>
-                      {onScheduleClip && (
-                        <button
-                          type="button"
-                          onClick={() => onScheduleClip(c.id)}
-                          className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-[11px] font-semibold text-violet-200 cursor-pointer"
-                          title="Publicar ou agendar este vídeo"
-                        >
-                          <Send className="w-3 h-3" />
-                          Postar
-                        </button>
-                      )}
+                        {c.thumb_url ? (
+                          <img
+                            src={c.thumb_url}
+                            alt={label}
+                            className="w-full h-full object-cover opacity-90 group-hover:scale-[1.03] transition-transform duration-300"
+                          />
+                        ) : (
+                          <Play className="w-6 h-6 text-[#52504C]" />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+                        <span className="absolute bottom-2 left-2.5 px-1.5 py-0.5 rounded bg-black/75 border border-white/10 text-[10px] font-mono tabular-nums text-[#E5E1D8]">
+                          {formatTimecode(c.duration)}
+                        </span>
+                        {c.published && (
+                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/40 text-[9px] font-mono font-bold tracking-wider text-emerald-300">
+                            PUBLICADO
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                        <div className="text-xs font-semibold text-[#F4F1EA] line-clamp-2 leading-snug">
+                          {label}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('gallery')}
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#1C1C22] hover:bg-[#24242C] border border-white/[0.07] text-[11px] font-medium text-[#E5E1D8] cursor-pointer transition-colors"
+                          >
+                            Editar / Legendas
+                          </button>
+                          {onScheduleClip && (
+                            <button
+                              type="button"
+                              onClick={() => onScheduleClip(c.id)}
+                              className="inline-flex items-center gap-1 py-1.5 px-3 rounded-lg bg-[#F4F1EA] hover:bg-white text-[#0B0B0D] text-[11px] font-bold cursor-pointer transition-colors"
+                              title="Publicar ou agendar este vídeo"
+                            >
+                              <Send className="w-3 h-3" />
+                              Postar
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Barra de Pós-Produção & Distribuição */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[
+              { id: 'gallery', title: 'Legendas Pro', sub: 'Waveform + revisão', icon: Film },
+              { id: 'studio', title: 'Estúdio Visual', sub: 'Cor, corte & Voz IA', icon: Sliders },
+              { id: 'publish', title: 'Agenda Meta', sub: 'Capa Reels + nuvem', icon: CalendarClock },
+              { id: 'automations', title: 'Piloto Auto', sub: `${stats.automationsActive} rotina(s)`, icon: Bot },
+            ].map((item) => {
+              const Icon = item.icon
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.id)}
+                  className="group p-3.5 rounded-xl studio-card hover:bg-[#19191F] text-left space-y-2 cursor-pointer"
+                >
+                  <Icon className="w-4 h-4 text-[#9B978F] group-hover:text-[#FF5A36] transition-colors" />
+                  <div>
+                    <div className="text-xs font-semibold text-[#F4F1EA]">{item.title}</div>
+                    <div className="text-[11px] text-[#726F69] mt-0.5 truncate">{item.sub}</div>
                   </div>
-                </div>
+                </button>
               )
             })}
           </div>
         </div>
-      )}
 
-      {/* 5. ATALHOS DE PÓS-PRODUÇÃO & AUTOMAÇÃO */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          { id: 'gallery', title: 'Biblioteca & Legendas Pro', sub: 'Editor estilo YouTube Studio', icon: Film, color: 'text-violet-400' },
-          { id: 'studio', title: 'Estúdio Visual', sub: 'Cortes, filtros, músicas e Voz IA', icon: Sliders, color: 'text-fuchsia-400' },
-          { id: 'publish', title: 'Publicar & Agenda', sub: 'Capa Reels, música e nuvem Meta', icon: CalendarClock, color: 'text-sky-400' },
-          { id: 'automations', title: 'Piloto Automático', sub: `${stats.automationsActive} rotina(s) ativa(s)`, icon: Bot, color: 'text-emerald-400' },
-        ].map((item) => {
-          const Icon = item.icon
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onNavigate(item.id)}
-              className="p-3.5 rounded-2xl glass-panel border border-white/8 hover:border-white/20 text-left flex items-center gap-3 cursor-pointer transition-all hover:-translate-y-0.5"
-            >
-              <div className="w-9 h-9 rounded-xl bg-black/50 border border-white/8 flex items-center justify-center shrink-0">
-                <Icon className={`w-4 h-4 ${item.color}`} />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-zinc-100 truncate">{item.title}</div>
-                <div className="text-[11px] text-zinc-400 truncate mt-0.5">{item.sub}</div>
-              </div>
-            </button>
-          )
-        })}
-      </div>
-
-      {/* 6. CHECKLIST DE CONFIGURAÇÃO COMPACTO */}
-      <div className="rounded-2xl glass-panel border border-white/8 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                completedCount >= 3
-                  ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
-                  : 'bg-amber-950/70 border-amber-500/40 text-amber-200'
-              }`}
-            >
-              {completedCount}/4 prontos
-            </span>
-            <div className="text-xs font-semibold text-zinc-100">
-              {completedCount >= 4
-                ? 'Estúdio 100% configurado e pronto para escalar!'
-                : 'Checklist de Configuração — deixe tudo redondo em 2 minutos'}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowChecklist((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 hover:border-white/20 text-[11px] text-zinc-300 cursor-pointer"
-          >
-            {showChecklist ? (
-              <>
-                Recolher <ChevronUp className="w-3.5 h-3.5" />
-              </>
-            ) : (
-              <>
-                Ver checklist <ChevronDown className="w-3.5 h-3.5" />
-              </>
-            )}
-          </button>
-        </div>
-
-        {showChecklist && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mt-3.5 pt-3.5 border-t border-white/8">
-            {setupSteps.map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={st.action}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                  st.done
-                    ? 'bg-emerald-950/15 border-emerald-700/35 hover:border-emerald-500/60'
-                    : 'bg-black/40 border-white/8 hover:border-violet-500/60'
-                }`}
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                    {st.done ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-zinc-600 shrink-0" />
-                    )}
-                    <span className="truncate">{st.title}</span>
+        {/* Coluna Direita (4 cols): Saúde da Página Ativa + Prontidão do Estúdio */}
+        <div className="xl:col-span-4 space-y-4">
+          <div className="rounded-2xl studio-card p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {activeProfile?.avatar_filename ? (
+                  <img
+                    src={`/api/viral/avatar/${activeProfile.avatar_filename}`}
+                    alt=""
+                    className="w-9 h-9 rounded-lg object-cover ring-1 ring-white/15 shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-[#1E1E24] border border-white/10 flex items-center justify-center text-xs font-bold text-[#F4F1EA] shrink-0">
+                    {(activeProfile?.name || 'P')[0].toUpperCase()}
                   </div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">{st.desc}</p>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#F4F1EA] truncate">
+                    {activeProfile ? activeProfile.name : 'Sem página configurada'}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#726F69] truncate">
+                    {activeProfile?.handle || 'Crie uma página'}
+                  </div>
                 </div>
-                <span className="text-[11px] font-semibold text-violet-300 inline-flex items-center gap-1">
-                  {st.cta} <ArrowRight className="w-3 h-3" />
-                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('pages')}
+                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[#9B978F] hover:text-[#F4F1EA] cursor-pointer"
+                title="Gerenciar Páginas"
+              >
+                <LayoutTemplate className="w-3.5 h-3.5" />
               </button>
-            ))}
-          </div>
-        )}
-      </div>
+            </div>
 
-      {/* Rodapé discreto */}
-      <div className="rounded-xl bg-white/[0.02] border border-white/6 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-zinc-400">
+            {/* Matriz de Conexões com linhas limpas */}
+            <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
+              {[
+                { label: 'Instagram Reels', ok: igOk, detail: igOk ? 'Conectado' : 'Pendente' },
+                { label: 'Facebook Page', ok: fbOk, detail: fbOk ? 'Nuvem Meta' : 'Pendente' },
+                { label: 'TikTok', ok: ttOk, detail: ttOk ? 'Ativo' : 'Opcional' },
+                { label: 'YouTube Shorts', ok: ytOk, detail: ytOk ? 'Ativo' : 'Opcional' },
+                { label: `Motor IA (${(ai.provider || 'ollama').toUpperCase()})`, ok: hasAiText, detail: hasAiText ? 'Pronto' : 'Configurar' },
+              ].map((net) => (
+                <div key={net.label} className="py-2 flex items-center justify-between text-xs">
+                  <span className="text-[#CAC5BC]">{net.label}</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        net.ok ? 'bg-emerald-400' : 'bg-[#52504C]'
+                      }`}
+                    />
+                    <span className={net.ok ? 'text-emerald-300' : 'text-[#726F69]'}>{net.detail}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => (onOpenConnectWizard ? onOpenConnectWizard() : onNavigate('pages'))}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-[#1D1D23] hover:bg-[#25252D] border border-white/[0.1] text-xs font-semibold text-[#F4F1EA] cursor-pointer transition-colors"
+            >
+              <PlugZap className="w-3.5 h-3.5 text-[#FF5A36]" />
+              {igOk && fbOk ? 'Raio-X do Token & Conexões' : 'Assistente de Conexão Meta'}
+            </button>
+          </div>
+
+          {/* Checklist Compacto de Prontidão */}
+          <div className="rounded-2xl studio-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono font-semibold text-[#F4F1EA] tabular-nums">
+                  {completedCount}/4
+                </span>
+                <span className="text-xs font-semibold text-[#CAC5BC]">
+                  Prontidão do Estúdio
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowChecklist((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] text-[#9B978F] hover:text-[#F4F1EA] cursor-pointer"
+              >
+                {showChecklist ? (
+                  <>
+                    Ocultar <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    Abrir <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Barra de progresso fina */}
+            <div className="h-1 rounded-full bg-white/[0.07] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#FF5A36] transition-all duration-300"
+                style={{ width: `${(completedCount / 4) * 100}%` }}
+              />
+            </div>
+
+            {showChecklist && (
+              <div className="space-y-1.5 pt-1">
+                {setupSteps.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={st.action}
+                    className="w-full p-2.5 rounded-xl bg-[#0F0F12] hover:bg-[#19191F] border border-white/[0.06] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      {st.done ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 text-[#52504C] shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#E5E1D8] truncate">{st.title}</div>
+                        <div className="text-[11px] text-[#726F69] truncate">{st.desc}</div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-mono text-[#FF7C59] shrink-0">{st.cta} →</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Rodapé Discreto */}
+      <footer className="pt-4 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#726F69]">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>100% local & privado · metadados EXIF removidos automaticamente antes de exportar ou publicar.</span>
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>Processamento 100% local · remoção automática de metadados EXIF antes da publicação.</span>
         </div>
         <div className="flex items-center gap-4">
           {onOpenHelp && (
             <button
               type="button"
               onClick={onOpenHelp}
-              className="text-zinc-300 hover:text-white font-medium cursor-pointer"
+              className="text-[#9B978F] hover:text-[#F4F1EA] cursor-pointer transition-colors"
             >
               Central de Ajuda
             </button>
@@ -683,12 +793,12 @@ export default function HomeHubPage({
           <button
             type="button"
             onClick={() => onNavigate('viral')}
-            className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1 text-[#FF7C59] hover:text-[#FFA087] font-medium cursor-pointer transition-colors"
           >
             <Flame className="w-3.5 h-3.5" /> Legendas Virais
           </button>
         </div>
-      </div>
+      </footer>
     </div>
   )
 }

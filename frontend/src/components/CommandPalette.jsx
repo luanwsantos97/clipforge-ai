@@ -168,17 +168,17 @@ export default function CommandPalette({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl bg-[#0c0c14] border border-white/12 shadow-[0_28px_80px_rgba(0,0,0,0.9)] overflow-hidden"
+        className="w-full max-w-xl rounded-2xl bg-[#131317] border border-white/14 shadow-[0_28px_80px_rgba(0,0,0,0.92)] overflow-hidden"
       >
-        <div className="px-4 py-3.5 border-b border-white/8 flex items-center gap-3">
-          <Search className="w-4 h-4 text-violet-400 shrink-0" />
+        <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center gap-3">
+          <Search className="w-4 h-4 text-[#FF5A36] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar ferramenta, ação ou vídeo (ex.: conectar, tour, legendas, publicar...)"
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            placeholder="Buscar ferramenta, ação ou vídeo (ex.: conectar, radar, legendas, publicar...)"
+            className="flex-1 bg-transparent text-sm text-[#F4F1EA] placeholder:text-[#726F69] focus:outline-none focus:shadow-none"
           />
           <button
             type="button"

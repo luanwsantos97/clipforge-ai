@@ -253,25 +253,28 @@ export default function GalleryPage({ notify, onScheduleClip }) {
         ]}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-[#131317] border border-white/[0.08]">
           {[
-            { id: 'all', label: `Todos (${clips.length})` },
-            { id: 'unpublished', label: `Não Publicados (${unpubCount})` },
-            { id: 'clips', label: `Cortes (${clipsCount})` },
-            { id: 'full_video', label: `Adaptados (${fullCount})` },
-            { id: 'ai_series', label: `Séries IA (${seriesCount})` },
-            { id: 'downloaded', label: `Baixados (${downloadedCount})` },
+            { id: 'all', label: 'Todos', count: clips.length },
+            { id: 'unpublished', label: 'Não Publicados', count: unpubCount },
+            { id: 'clips', label: 'Cortes', count: clipsCount },
+            { id: 'full_video', label: 'Adaptados', count: fullCount },
+            { id: 'ai_series', label: 'Séries IA', count: seriesCount },
+            { id: 'downloaded', label: 'Baixados', count: downloadedCount },
           ].map((f) => (
             <button
               key={f.id}
               onClick={() => setFilterMode(f.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                 filterMode === f.id
-                  ? 'bg-violet-600 text-white'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+                  : 'text-[#9B978F] hover:text-[#F4F1EA]'
               }`}
             >
-              {f.label}
+              <span>{f.label}</span>
+              <span className={`font-mono text-[10px] tabular-nums ${filterMode === f.id ? 'text-[#52504C]' : 'text-[#66635E]'}`}>
+                {f.count}
+              </span>
             </button>
           ))}
         </div>
@@ -279,7 +282,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
           {filteredClips.length > 0 && (
             <button
               onClick={selectAllFiltered}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-xs font-medium text-zinc-300 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141418] border border-white/[0.09] hover:border-white/[0.18] text-xs font-medium text-[#E5E1D8] cursor-pointer transition-colors"
             >
               <Check className="w-3.5 h-3.5" />
               {filteredClips.every((c) => selected.has(c.id)) ? 'Desmarcar Todos' : 'Selecionar Todos'}
@@ -290,33 +293,33 @@ export default function GalleryPage({ notify, onScheduleClip }) {
               {onScheduleClip && (
                 <button
                   onClick={() => onScheduleClip([...selected])}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl btn-ivory text-xs cursor-pointer"
                 >
-                  <CalendarClock className="w-4 h-4" />
+                  <CalendarClock className="w-3.5 h-3.5" />
                   Agendar / Publicar ({selected.size})
                 </button>
               )}
               <button
                 onClick={handleExport}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-200 text-xs font-semibold cursor-pointer transition-colors"
               >
-                <FolderOutput className="w-4 h-4" />
+                <FolderOutput className="w-3.5 h-3.5" />
                 Exportar ({selected.size})
               </button>
               <button
                 onClick={handleBulkDelete}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600/85 hover:bg-red-500 text-white text-sm font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-200 text-xs font-semibold cursor-pointer transition-colors"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-3.5 h-3.5" />
                 Excluir ({selected.size})
               </button>
             </>
           )}
           <button
             onClick={loadClips}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141418] border border-white/[0.09] hover:border-white/[0.18] text-xs font-medium text-[#CAC5BC] hover:text-[#F4F1EA] cursor-pointer transition-colors"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
           </button>
         </div>
@@ -387,19 +390,19 @@ export default function GalleryPage({ notify, onScheduleClip }) {
 
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                   <div className="space-y-1.5">
-                    <h3 className="font-semibold text-sm text-zinc-100 line-clamp-2">{clip.title}</h3>
-                    <div className="text-[11px] text-zinc-400">
+                    <h3 className="font-semibold text-sm text-[#F4F1EA] line-clamp-2 leading-snug">{clip.title}</h3>
+                    <div className="text-[11px] font-mono tabular-nums text-[#726F69]">
                       {clip.duration}s · {clip.encoder || 'FFmpeg'}
                     </div>
                     {clip.reason && (
-                      <p className="text-xs text-zinc-400 line-clamp-2">{clip.reason}</p>
+                      <p className="text-xs text-[#9B978F] line-clamp-2 leading-relaxed">{clip.reason}</p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/80">
+                  <div className="flex items-center gap-1.5 pt-2.5 border-t border-white/[0.07]">
                     <button
                       onClick={() => openEditor(clip)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#1C1C22] hover:bg-[#25252D] border border-white/[0.08] text-[#F4F1EA] text-xs font-semibold cursor-pointer transition-colors"
                       title="Editar texto do card, enquadramento ou reprocessar"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -407,7 +410,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
                     </button>
                     <button
                       onClick={() => setSubtitleClip(clip)}
-                      className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-medium cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-sky-500/12 hover:bg-sky-500/22 border border-sky-400/30 text-sky-200 text-xs font-semibold cursor-pointer transition-colors"
                       title="Gerar, revisar e sincronizar legendas com o vídeo (estilo YouTube Studio)"
                     >
                       <Captions className="w-3.5 h-3.5" />
@@ -416,7 +419,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
                     {(clip.publish_kit || clip.viral_caption) && (
                       <button
                         onClick={() => setKitClip(clip)}
-                        className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-xs font-medium cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-amber-500/12 hover:bg-amber-500/22 border border-amber-400/30 text-amber-200 text-xs font-semibold cursor-pointer transition-colors"
                         title="Ver Kit de Publicação e Descrição Viral"
                       >
                         <Flame className="w-3.5 h-3.5" />
@@ -426,7 +429,7 @@ export default function GalleryPage({ notify, onScheduleClip }) {
                     {onScheduleClip && (
                       <button
                         onClick={() => onScheduleClip(clip.id)}
-                        className="inline-flex items-center justify-center p-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 cursor-pointer"
+                        className="inline-flex items-center justify-center p-2 rounded-xl btn-ivory cursor-pointer"
                         title="Agendar / Publicar este vídeo"
                       >
                         <CalendarClock className="w-4 h-4" />
@@ -435,14 +438,14 @@ export default function GalleryPage({ notify, onScheduleClip }) {
                     <a
                       href={clip.video_url}
                       download={`${clip.id}.mp4`}
-                      className="inline-flex items-center justify-center p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
+                      className="inline-flex items-center justify-center p-2 rounded-xl bg-[#1C1C22] hover:bg-[#25252D] border border-white/[0.07] text-[#CAC5BC] hover:text-white transition-colors"
                       title="Baixar MP4"
                     >
                       <Download className="w-4 h-4" />
                     </a>
                     <button
                       onClick={() => handleDelete(clip.id)}
-                      className="inline-flex items-center justify-center p-2 rounded-xl bg-red-950/60 hover:bg-red-900/70 text-red-300 cursor-pointer"
+                      className="inline-flex items-center justify-center p-2 rounded-xl bg-red-500/12 hover:bg-red-500/22 border border-red-500/25 text-red-300 cursor-pointer transition-colors"
                       title="Excluir corte"
                     >
                       <Trash2 className="w-4 h-4" />

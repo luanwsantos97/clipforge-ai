@@ -146,14 +146,14 @@ export default function StudioPage({
   return (
     <div className="space-y-5">
       {/* Cabeçalho limpo separando Editor de Vídeo dos Padrões Globais */}
-      <div className="rounded-2xl bg-zinc-900/75 border border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl studio-card p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSubTab('editor')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all ${
               subTab === 'editor'
-                ? 'bg-violet-600 text-white shadow-sm shadow-violet-600/30'
-                : 'bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white'
+                ? 'bg-[#F4F1EA] text-[#0B0B0D]'
+                : 'bg-[#0F0F12] border border-white/[0.08] text-[#CAC5BC] hover:text-white'
             }`}
           >
             <Scissors className="w-3.5 h-3.5" />

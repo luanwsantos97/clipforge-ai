@@ -1,28 +1,138 @@
 @import "tailwindcss";
 
+/* ============================================================================
+   CLIPFORGE ATELIER — Editorial Cinema Design System
+   Warm Architectural Carbon · Editorial Ivory · Cinema REC Coral (#FF5A36)
+   ============================================================================ */
+
+@theme {
+  /* Warm Architectural Carbon Neutrals (substitui o cinza frio genérico) */
+  --color-zinc-50: #faf8f4;
+  --color-zinc-100: #f4f1ea;
+  --color-zinc-200: #e5e1d8;
+  --color-zinc-300: #cac5bc;
+  --color-zinc-400: #9b978f;
+  --color-zinc-500: #726f69;
+  --color-zinc-600: #52504c;
+  --color-zinc-700: #343338;
+  --color-zinc-800: #222227;
+  --color-zinc-900: #141418;
+  --color-zinc-950: #0b0b0d;
+
+  /* Signature Forge Ember / Cinema Coral (elimina o clichê roxo-rosa de IA em todas as telas) */
+  --color-violet-200: #ffd3c4;
+  --color-violet-300: #ffa58a;
+  --color-violet-400: #ff7c59;
+  --color-violet-500: #ff5a36;
+  --color-violet-600: #e64b29;
+  --color-violet-700: #c43b1e;
+  --color-violet-900: #45180e;
+  --color-violet-950: #250e09;
+
+  --color-fuchsia-200: #ffd9c7;
+  --color-fuchsia-300: #ffb18f;
+  --color-fuchsia-400: #f4845a;
+  --color-fuchsia-500: #e86538;
+  --color-fuchsia-600: #cc4c24;
+  --color-fuchsia-950: #24100b;
+
+  /* Editorial Secondary Accents (calibrados para harmonia cinematográfica) */
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #0d9668;
+  --color-amber-200: #fde68a;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #f5b038;
+  --color-amber-500: #e5941a;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+}
+
+:root {
+  --studio-canvas: #0b0b0d;
+  --studio-rail: #101013;
+  --studio-panel: #141418;
+  --studio-elevated: #1b1b21;
+  --studio-hairline: rgba(244, 241, 234, 0.085);
+  --studio-hairline-strong: rgba(244, 241, 234, 0.16);
+  --studio-ivory: #f4f1ea;
+  --studio-ember: #ff5a36;
+  --studio-ember-hover: #e84b28;
+  --studio-muted: #9b978f;
+}
+
 @layer base {
-  body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #06060b;
-    background-image:
-      radial-gradient(ellipse 80% 42% at 18% -8%, rgba(124, 58, 237, 0.14), transparent 58%),
-      radial-gradient(ellipse 60% 38% at 86% -4%, rgba(217, 70, 239, 0.09), transparent 55%),
-      radial-gradient(ellipse 50% 35% at 50% 105%, rgba(14, 165, 233, 0.07), transparent 60%);
-    background-attachment: fixed;
-    color: #f4f4f8;
+  html {
+    color-scheme: dark;
   }
 
-  h1, h2, h3 {
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-    letter-spacing: -0.015em;
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--studio-canvas);
+    background-image:
+      radial-gradient(ellipse 90% 42% at 50% -14%, rgba(255, 90, 54, 0.065), transparent 62%),
+      radial-gradient(ellipse 65% 35% at 88% 108%, rgba(244, 241, 234, 0.028), transparent 60%);
+    background-attachment: fixed;
+    color: var(--studio-ivory);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.022em;
   }
 
   code, pre, .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+
+  input[type='text'],
+  input[type='number'],
+  input[type='password'],
+  input[type='url'],
+  input[type='datetime-local'],
+  select,
+  textarea {
+    transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+  }
+
+  input[type='text']:focus,
+  input[type='number']:focus,
+  input[type='password']:focus,
+  input[type='url']:focus,
+  input[type='datetime-local']:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: rgba(255, 90, 54, 0.55) !important;
+    box-shadow: 0 0 0 3px rgba(255, 90, 54, 0.14);
+  }
 }
 
-@keyframes fadeSlideIn {
+/* Textura sutil de película cinematográfica (1.6% opacidade, zero custo de GPU) */
+.studio-grain::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.024;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.editorial-serif {
+  font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.01em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes studioFadeIn {
   from {
     opacity: 0;
   }
@@ -31,20 +141,75 @@
   }
 }
 
+/* Sem transform no keyframe para nunca criar containing block em modais filhos */
 .animate-studio-in {
-  animation: fadeSlideIn 0.2s ease-out backwards;
+  animation: studioFadeIn 0.22s ease-out backwards;
 }
 
-.glass-panel {
-  background: linear-gradient(180deg, rgba(20, 20, 30, 0.82) 0%, rgba(12, 12, 19, 0.88) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(14px);
+/* Superfícies Arquitetônicas do Estúdio */
+.glass-panel,
+.studio-panel {
+  background: linear-gradient(180deg, rgba(22, 22, 27, 0.88) 0%, rgba(16, 16, 20, 0.94) 100%);
+  border-color: var(--studio-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(12px);
 }
 
-.surface-elevated {
-  background: linear-gradient(180deg, rgba(24, 24, 36, 0.9) 0%, rgba(14, 14, 22, 0.94) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.35);
+.surface-elevated,
+.studio-elevated {
+  background: linear-gradient(180deg, #19191f 0%, #121216 100%);
+  border: 1px solid var(--studio-hairline-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 44px rgba(0, 0, 0, 0.45);
+}
+
+.studio-card {
+  background: #141418;
+  border: 1px solid var(--studio-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.studio-card:hover {
+  border-color: var(--studio-hairline-strong);
+}
+
+/* Botões Assinatura (Marfim Editorial & Brasa Cinema) */
+.btn-ivory {
+  background-color: #f4f1ea;
+  color: #0b0b0d;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: background-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+
+.btn-ivory:hover:not(:disabled) {
+  background-color: #ffffff;
+  box-shadow: 0 6px 20px rgba(244, 241, 234, 0.14);
+}
+
+.btn-ivory:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.btn-ember {
+  background: linear-gradient(180deg, #ff6440 0%, #e54a27 100%);
+  color: #ffffff;
+  font-weight: 700;
+  border: 1px solid rgba(255, 138, 108, 0.35);
+  box-shadow: 0 6px 20px rgba(255, 90, 54, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: filter 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+
+.btn-ember:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 8px 26px rgba(255, 90, 54, 0.3);
+}
+
+.btn-ember:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .kbd-chip {
@@ -52,23 +217,32 @@
   font-size: 10px;
   line-height: 1;
   padding: 3px 6px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #a1a1aa;
+  border-radius: 5px;
+  background: rgba(244, 241, 234, 0.06);
+  border: 1px solid rgba(244, 241, 234, 0.12);
+  color: #9b978f;
 }
 
+/* Grade arquitetônica discreta para cards de destaque */
+.studio-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(244, 241, 234, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(244, 241, 234, 0.03) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Scrollbar cirúrgica */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(6, 6, 11, 0.65);
+  background: #0b0b0d;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.32);
+  background: rgba(155, 151, 143, 0.24);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(139, 92, 246, 0.55);
+  background: rgba(255, 90, 54, 0.55);
 }

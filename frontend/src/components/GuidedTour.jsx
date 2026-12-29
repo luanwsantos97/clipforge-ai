@@ -214,20 +214,20 @@ export default function GuidedTour({ open, onClose, onNavigate, onOpenConnectWiz
             left: `${Math.max(4, rect.left - 6)}px`,
             width: `${rect.width + 12}px`,
             height: `${rect.height + 12}px`,
-            boxShadow: '0 0 0 9999px rgba(4, 4, 10, 0.78), 0 0 0 2px rgba(139, 92, 246, 0.9), 0 0 32px rgba(139, 92, 246, 0.45)',
+            boxShadow: '0 0 0 9999px rgba(7, 7, 9, 0.8), 0 0 0 2px rgba(255, 90, 54, 0.92), 0 0 32px rgba(255, 90, 54, 0.35)',
           }}
         />
       ) : (
         <div
           onClick={finishTour}
-          className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 bg-black/78 backdrop-blur-xs"
         />
       )}
 
       {/* Cartão Flutuante do Passo */}
       <div
         style={cardStyle}
-        className="z-[75] rounded-2xl bg-[#0e0e18] border border-violet-500/45 shadow-[0_24px_70px_rgba(0,0,0,0.9)] p-5 space-y-4 transition-all duration-300"
+        className="z-[75] rounded-2xl bg-[#131317] border border-[#FF5A36]/40 shadow-[0_24px_70px_rgba(0,0,0,0.9)] p-5 space-y-4 transition-all duration-300"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1.5 min-w-0">
