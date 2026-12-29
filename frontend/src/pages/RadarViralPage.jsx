@@ -24,10 +24,24 @@ import {
   ArrowDownWideNarrow,
   Target,
   Eye,
+  Crown,
+  Zap,
+  Globe,
+  TrendingUp,
+  Repeat2,
 } from 'lucide-react'
 import { api } from '../api/client'
 
-const RADAR_STORAGE_KEY = 'clipforge_radar_state_v1'
+const RADAR_STORAGE_KEY = 'clipforge_radar_state_v2'
+
+const MIN_VIEWS_PRESETS = [
+  { value: 0, label: 'Qualquer' },
+  { value: 10_000, label: '10k+' },
+  { value: 50_000, label: '50k+ ⚡' },
+  { value: 100_000, label: '100k+ 🔥' },
+  { value: 500_000, label: '500k+ 🚀' },
+  { value: 1_000_000, label: '1M+ 👑' },
+]
 
 function loadSavedRadarState() {
   try {
@@ -42,9 +56,40 @@ function loadSavedRadarState() {
 
 function formatViews(v) {
   if (!v) return '—'
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1)}B`
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`
   if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`
   return String(v)
+}
+
+function getTierBadge(item) {
+  const tier = item.viral_tier || (item.views >= 1_000_000 ? 'mega' : item.views >= 100_000 ? 'viral' : item.views >= 50_000 ? 'hot' : 'low')
+  if (tier === 'mega') {
+    return {
+      label: 'MEGA VIRAL',
+      cls: 'bg-gradient-to-r from-amber-500 to-orange-500 text-zinc-950 font-extrabold shadow-md shadow-amber-500/30',
+      viewsCls: 'bg-amber-500/20 border border-amber-400/50 text-amber-200',
+    }
+  }
+  if (tier === 'viral') {
+    return {
+      label: 'VIRAL',
+      cls: 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white font-bold shadow-sm',
+      viewsCls: 'bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200',
+    }
+  }
+  if (tier === 'hot') {
+    return {
+      label: 'EM ALTA',
+      cls: 'bg-violet-600/90 text-white font-bold',
+      viewsCls: 'bg-violet-500/20 border border-violet-400/40 text-violet-200',
+    }
+  }
+  return {
+    label: null,
+    cls: '',
+    viewsCls: 'bg-zinc-800/90 text-zinc-200',
+  }
 }
 
 function defaultLocalDatetime() {
@@ -82,21 +127,31 @@ export default function RadarViralPage({
   const [activeCategory, setActiveCategory] = useState(savedInit.activeCategory || 'Todos')
   const [selectedNiche, setSelectedNiche] = useState(savedInit.selectedNiche || 'religiao')
   const [orientation, setOrientation] = useState(savedInit.orientation || '9:16') // 9:16 | 16:9 | all
-  const [sortBy, setSortBy] = useState(savedInit.sortBy || 'views') // views | viral_score | balanced
+  const [sortBy, setSortBy] = useState(savedInit.sortBy || 'views') // views | velocity | viral_score | balanced
   const [strictNiche, setStrictNiche] = useState(
     savedInit.strictNiche !== undefined ? Boolean(savedInit.strictNiche) : true
+  )
+  const [minViews, setMinViews] = useState(
+    savedInit.minViews !== undefined ? Number(savedInit.minViews) : 50_000
+  )
+  const [repostMode, setRepostMode] = useState(
+    savedInit.repostMode !== undefined ? Boolean(savedInit.repostMode) : true
+  )
+  const [includeGlobalVisual, setIncludeGlobalVisual] = useState(
+    savedInit.includeGlobalVisual !== undefined ? Boolean(savedInit.includeGlobalVisual) : true
   )
   const [language, setLanguage] = useState(savedInit.language || activeProfile?.language || 'pt')
   const [query, setQuery] = useState(savedInit.query || '')
   const [source, setSource] = useState(savedInit.source || 'all')
   const [limit, setLimit] = useState(savedInit.limit || 40)
-  const [period, setPeriod] = useState(savedInit.period || 'week')
+  const [period, setPeriod] = useState(savedInit.period || 'month')
   const [maxDuration, setMaxDuration] = useState(savedInit.maxDuration ?? 90)
   const [safeCopyrightOnly, setSafeCopyrightOnly] = useState(Boolean(savedInit.safeCopyrightOnly))
   const [searching, setSearching] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [aiQueries, setAiQueries] = useState(savedInit.aiQueries || [])
   const [results, setResults] = useState(savedInit.results || [])
+  const [searchStats, setSearchStats] = useState(savedInit.searchStats || null)
   const [filteredOutCount, setFilteredOutCount] = useState(0)
   const [warnings, setWarnings] = useState(savedInit.warnings || [])
   const [searchPage, setSearchPage] = useState(savedInit.searchPage || 1)
@@ -151,6 +206,9 @@ export default function RadarViralPage({
           orientation,
           sortBy,
           strictNiche,
+          minViews,
+          repostMode,
+          includeGlobalVisual,
           language,
           query,
           source,
@@ -160,6 +218,7 @@ export default function RadarViralPage({
           safeCopyrightOnly,
           aiQueries,
           results,
+          searchStats,
           warnings,
           searchPage,
           seenIds: seenIds.slice(-300),
@@ -177,6 +236,9 @@ export default function RadarViralPage({
     orientation,
     sortBy,
     strictNiche,
+    minViews,
+    repostMode,
+    includeGlobalVisual,
     language,
     query,
     source,
@@ -186,6 +248,7 @@ export default function RadarViralPage({
     safeCopyrightOnly,
     aiQueries,
     results,
+    searchStats,
     warnings,
     searchPage,
     seenIds,
@@ -202,12 +265,16 @@ export default function RadarViralPage({
       const effLang = override.language ?? language
       const effSource = override.source ?? source
       const effLimit = Number(override.limit ?? limit)
+      const effPeriod = override.period ?? period
       const effSafe = override.safeCopyrightOnly !== undefined ? override.safeCopyrightOnly : safeCopyrightOnly
       const effOrientation = override.orientation ?? orientation
       const effSortBy = override.sortBy ?? sortBy
       const effStrict = override.strictNiche !== undefined ? override.strictNiche : strictNiche
+      const effMinViews = override.minViews !== undefined ? Number(override.minViews) : Number(minViews)
+      const effRepost = override.repostMode !== undefined ? override.repostMode : repostMode
+      const effGlobalVis = override.includeGlobalVisual !== undefined ? override.includeGlobalVisual : includeGlobalVisual
       const effMaxDur = override.maxDuration !== undefined ? Number(override.maxDuration) : Number(maxDuration)
-      const key = `${effNiche}|${effQuery.trim().toLowerCase()}|${effLang}|${effSource}|${period}|${effSafe}|${effOrientation}|${effSortBy}|${effStrict}|${effMaxDur}`
+      const key = `${effNiche}|${effQuery.trim().toLowerCase()}|${effLang}|${effSource}|${effPeriod}|${effSafe}|${effOrientation}|${effSortBy}|${effStrict}|${effMinViews}|${effRepost}|${effGlobalVis}|${effMaxDur}`
 
       let nextPage = 1
       let excl = []
@@ -227,9 +294,12 @@ export default function RadarViralPage({
         orientation: effOrientation,
         sort_by: effSortBy,
         strict_niche: effStrict,
+        min_views: effMinViews,
+        repost_mode: effRepost,
+        include_global_visual: effGlobalVis,
         limit: effLimit,
         max_duration: effMaxDur,
-        period,
+        period: effPeriod,
         respect_cooldown: true,
         safe_copyright_only: effSafe,
         page: nextPage,
@@ -237,6 +307,7 @@ export default function RadarViralPage({
       })
       const items = res.items || []
       setResults(items)
+      setSearchStats(res.stats || null)
       setFilteredOutCount(Number(res.filtered_out_count || 0))
       setWarnings(res.warnings || [])
       setSearchPage(nextPage)
@@ -245,13 +316,15 @@ export default function RadarViralPage({
         setSeenIds((prev) => [...new Set([...prev, ...items.map((r) => r.id)])].slice(-300))
       }
       if (items.length === 0) {
-        notify('Nenhum vídeo encontrado com esses filtros. Tente alternar 9:16/16:9 ou outro termo.', 'error')
+        notify('Nenhum vídeo encontrado com esses filtros. Tente reduzir o piso de views ou alternar 9:16/16:9.', 'error')
       } else {
         const freshTxt =
           typeof res.fresh_count === 'number' && excl.length > 0
             ? ` (${res.fresh_count} inéditos nesta rodada #${nextPage})`
             : ''
-        notify(`${items.length} vídeo(s) encontrados em ${effOrientation === 'all' ? 'todos formatos' : effOrientation}${freshTxt}!`)
+        const viral100k = res.stats?.viral_100k_count || 0
+        const viralTxt = viral100k > 0 ? ` · ${viral100k} acima de 100k views` : ''
+        notify(`${items.length} vídeo(s) encontrados em ${effOrientation === 'all' ? 'todos formatos' : effOrientation}${viralTxt}${freshTxt}!`)
       }
     } catch (err) {
       notify(err.message, 'error')
@@ -570,10 +643,31 @@ export default function RadarViralPage({
                         title="Como ordenar os vídeos encontrados"
                       >
                         <option value="views" className="bg-zinc-900">Mais Vistos (Views)</option>
+                        <option value="velocity" className="bg-zinc-900">Explodindo Agora (Views/dia)</option>
                         <option value="viral_score" className="bg-zinc-900">Melhor Nota Viral</option>
                         <option value="balanced" className="bg-zinc-900">Precisão + Alcance</option>
                       </select>
                     </div>
+
+                    <button
+                      onClick={() => {
+                        const next = !repostMode
+                        setRepostMode(next)
+                        if (results.length > 0) {
+                          handleSearch({ repostMode: next, resetPage: true })
+                        }
+                      }}
+                      disabled={searching}
+                      title="Remove lives, spam/apostas, videoclipes oficiais e clipes muito curtos — foca em vídeos prontos para repost viral"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                        repostMode
+                          ? 'bg-amber-500/15 border-amber-500/50 text-amber-200'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Repeat2 className={`w-3.5 h-3.5 ${repostMode ? 'text-amber-300' : 'text-zinc-500'}`} />
+                      {repostMode ? 'Modo Repost: ON' : 'Modo Repost: OFF'}
+                    </button>
 
                     <button
                       onClick={() => {
@@ -584,7 +678,7 @@ export default function RadarViralPage({
                         }
                       }}
                       disabled={searching}
-                      title="Bloqueia vídeos fora do assunto selecionado analisando título e canal com palavras-chave do nicho"
+                      title="Bloqueia vídeos fora do assunto selecionado e spam de hashtags"
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                         strictNiche
                           ? 'bg-violet-600/20 border-violet-500/60 text-violet-200'
@@ -595,6 +689,63 @@ export default function RadarViralPage({
                       {strictNiche ? 'Filtro Preciso: ON' : 'Filtro Preciso: OFF'}
                     </button>
                   </div>
+                </div>
+
+                {/* Piso Mínimo de Visualizações + Virais Globais Visuais */}
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2 px-3 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-zinc-400 inline-flex items-center gap-1 mr-1">
+                      <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
+                      Mínimo de Views:
+                    </span>
+                    {MIN_VIEWS_PRESETS.map((p) => (
+                      <button
+                        key={p.value}
+                        type="button"
+                        disabled={searching}
+                        onClick={() => {
+                          setMinViews(p.value)
+                          if (results.length > 0) {
+                            handleSearch({ minViews: p.value, resetPage: true })
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                          minViews === p.value
+                            ? 'bg-amber-500/20 border-amber-400/70 text-amber-200 shadow-sm'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(() => {
+                    const activeNicheObj = niches.find((n) => n.id === selectedNiche)
+                    if (!activeNicheObj?.visual_universal || language !== 'pt') return null
+                    return (
+                      <button
+                        type="button"
+                        disabled={searching}
+                        onClick={() => {
+                          const next = !includeGlobalVisual
+                          setIncludeGlobalVisual(next)
+                          if (results.length > 0) {
+                            handleSearch({ includeGlobalVisual: next, resetPage: true })
+                          }
+                        }}
+                        title="Em nichos visuais (Viagens, Natureza, Pets, Carros, Futebol, DIY, Anime, Música, Gaming), busca também mega virais gringos (10M–90M+ views) perfeitos para repostar com legenda em PT-BR"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                          includeGlobalVisual
+                            ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <Globe className="w-3 h-3" />
+                        {includeGlobalVisual ? 'Mega Virais Globais: ON' : 'Apenas PT-BR'}
+                      </button>
+                    )
+                  })()}
                 </div>
 
                 {/* Categorias de Nicho + Nichos (23 opções organizadas) */}
@@ -692,13 +843,21 @@ export default function RadarViralPage({
                   </select>
                   <select
                     value={period}
-                    onChange={(e) => setPeriod(e.target.value)}
+                    onChange={(e) => {
+                      const nextP = e.target.value
+                      setPeriod(nextP)
+                      if (results.length > 0) {
+                        handleSearch({ period: nextP, resetPage: true })
+                      }
+                    }}
                     className="sm:col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-2 py-2.5 text-xs"
+                    title="Janela de tempo dos virais"
                   >
-                    <option value="week">Semana</option>
-                    <option value="day">Hoje</option>
-                    <option value="month">Mês</option>
-                    <option value="trending">Em Alta</option>
+                    <option value="month">Mês · Virais</option>
+                    <option value="year">Ano · Mega Virais</option>
+                    <option value="trending">Top Histórico (M+)</option>
+                    <option value="week">Semana · Recentes</option>
+                    <option value="day">Hoje / 48h</option>
                   </select>
                 </div>
 
@@ -802,8 +961,43 @@ export default function RadarViralPage({
                 )}
               </div>
 
-              {results.length > 0 && (
+              {results.length > 0 && (() => {
+                const topV = searchStats?.top_views ?? Math.max(0, ...results.map((r) => Number(r.views || 0)))
+                const sortedVs = results.map((r) => Number(r.views || 0)).sort((a, b) => a - b)
+                const medV = searchStats?.median_views ?? (sortedVs[Math.floor(sortedVs.length / 2)] || 0)
+                const viral100k = searchStats?.viral_100k_count ?? results.filter((r) => Number(r.views || 0) >= 100_000).length
+                const mega1m = searchStats?.mega_1m_count ?? results.filter((r) => Number(r.views || 0) >= 1_000_000).length
+                return (
                 <div className="space-y-3">
+                  {/* Barra de Telemetria Viral */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="rounded-xl bg-zinc-900/80 border border-amber-500/25 px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">Maior Alcance</span>
+                      <span className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1">
+                        <Crown className="w-3.5 h-3.5" />
+                        {formatViews(topV)}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">Mediana</span>
+                      <span className="text-xs font-bold text-zinc-100">{formatViews(medV)}</span>
+                    </div>
+                    <div className="rounded-xl bg-zinc-900/80 border border-fuchsia-500/25 px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">Virais 100k+</span>
+                      <span className="text-xs font-bold text-fuchsia-300 inline-flex items-center gap-1">
+                        <Flame className="w-3.5 h-3.5" />
+                        {viral100k}/{results.length}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-zinc-900/80 border border-violet-500/25 px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">Mega 1M+</span>
+                      <span className="text-xs font-bold text-violet-300 inline-flex items-center gap-1">
+                        <Zap className="w-3.5 h-3.5" />
+                        {mega1m}
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2 text-zinc-400">
                       <span>
@@ -814,6 +1008,8 @@ export default function RadarViralPage({
                         ·{' '}
                         {sortBy === 'views'
                           ? 'Mais Vistos Primeiro'
+                          : sortBy === 'velocity'
+                          ? 'Explodindo Agora'
                           : sortBy === 'viral_score'
                           ? 'Melhor Nota Viral'
                           : 'Precisão + Alcance'}
@@ -824,7 +1020,7 @@ export default function RadarViralPage({
                         </span>
                       )}
                     </div>
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       <button
                         onClick={() => selectTopN(5)}
                         className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 cursor-pointer"
@@ -837,6 +1033,18 @@ export default function RadarViralPage({
                       >
                         Selecionar Top 10
                       </button>
+                      {mega1m > 0 && (
+                        <button
+                          onClick={() =>
+                            setSelectedUrls(
+                              results.filter((r) => Number(r.views || 0) >= 1_000_000).slice(0, 10).map((r) => r.url)
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold cursor-pointer"
+                        >
+                          👑 Top 1M+
+                        </button>
+                      )}
                       {selectedUrls.length > 0 && (
                         <button
                           onClick={() => setSelectedUrls([])}
@@ -852,6 +1060,7 @@ export default function RadarViralPage({
                     {results.map((item) => {
                       const checked = selectedUrls.includes(item.url)
                       const itemOrient = item.orientation || '9:16'
+                      const tier = getTierBadge(item)
                       return (
                         <div
                           key={item.id}
@@ -901,6 +1110,11 @@ export default function RadarViralPage({
                               >
                                 {itemOrient}
                               </span>
+                              {tier.label && (
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] tracking-wide ${tier.cls}`}>
+                                  {tier.label}
+                                </span>
+                              )}
                             </div>
                             {item.license_label && (
                               <span className="absolute top-2.5 left-10 px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/60 text-[10px] font-bold text-emerald-300">
@@ -924,8 +1138,16 @@ export default function RadarViralPage({
                             <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
                               <span className="truncate">{item.channel}</span>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-800/90 text-zinc-200 font-semibold">
-                                  <Eye className="w-3 h-3 text-violet-400" />
+                                {item.views_per_day >= 10_000 && (
+                                  <span
+                                    title="Velocidade estimada de visualizações por dia"
+                                    className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300"
+                                  >
+                                    +{formatViews(item.views_per_day)}/d
+                                  </span>
+                                )}
+                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-bold ${tier.viewsCls}`}>
+                                  <Eye className="w-3 h-3" />
                                   {formatViews(item.views)}
                                 </span>
                                 <a
@@ -946,7 +1168,8 @@ export default function RadarViralPage({
                     })}
                   </div>
                 </div>
-              )}
+                )
+              })()}
             </>
             )
           })()}

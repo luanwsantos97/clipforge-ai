@@ -279,3 +279,75 @@ def test_radar_orientation_strict_niche_and_sort_by_views(monkeypatch):
     assert [x["id"] for x in res_wide["items"]] == ["yt_wide"]
     assert res_wide["items"][0]["orientation"] == "16:9"
 
+
+def test_parse_yt_views_and_tier_and_language_filters():
+    import backend.core.viral_radar as vr
+
+    # PT/EN/ES view parsing (garante que 'mil' = 1.000 e 'milhões' = 1.000.000!)
+    assert vr._parse_yt_views_text("962 mil visualizações") == 962_000
+    assert vr._parse_yt_views_text("2,6 milhões de visualizações") == 2_600_000
+    assert vr._parse_yt_views_text("93 milhões de visualizações") == 93_000_000
+    assert vr._parse_yt_views_text("1,2 bi de visualizações") == 1_200_000_000
+    assert vr._parse_yt_views_text("420K views") == 420_000
+    assert vr._parse_yt_views_text("1.5M views") == 1_500_000
+    assert vr._parse_yt_views_text("12.345 visualizações") == 12_345
+
+    assert vr.compute_viral_tier(2_500_000) == "mega"
+    assert vr.compute_viral_tier(250_000) == "viral"
+    assert vr.compute_viral_tier(60_000) == "hot"
+    assert vr.compute_viral_tier(15_000) == "rising"
+    assert vr.compute_viral_tier(500) == "low"
+
+    # Rejeita coreano/chinês/árabe/espanhol/spam transliterado em busca PT
+    assert vr._title_matches_language("925실버 실버볼 포장 #diy", "pt", allow_global_visual=True) is False
+    assert vr._title_matches_language("Allah Tala ke madad #prayer", "pt", allow_global_visual=False) is False
+    assert vr._title_matches_language("¡Estos son los mejores coches!", "pt", allow_global_visual=False) is False
+    assert vr._title_matches_language("Diferença de um batismo verdadeiro", "pt", allow_global_visual=False) is True
+    # Libera título visual em EN quando allow_global_visual=True (ex.: viagens)
+    assert vr._title_matches_language("Luxury Overwater Villa Maldives 4K", "pt", allow_global_visual=True) is True
+
+
+def test_min_views_floor_repost_mode_and_anti_hashtag_spam(monkeypatch):
+    import backend.core.viral_radar as vr
+
+    sample_yt = [
+        {"id": "yt_m1", "platform": "youtube", "orientation": "9:16", "title": "Fatos curiosos sobre o universo", "channel": "Ciência", "url": "https://www.youtube.com/shorts/m1", "views": 3_200_000, "viral_score": 96},
+        {"id": "yt_m2", "platform": "youtube", "orientation": "9:16", "title": "Mistérios do oceano profundo #ciencia", "channel": "Fatos", "url": "https://www.youtube.com/shorts/m2", "views": 650_000, "viral_score": 89},
+        {"id": "yt_m3", "platform": "youtube", "orientation": "9:16", "title": "Você sabia desse segredo da NASA?", "channel": "Espaço", "url": "https://www.youtube.com/shorts/m3", "views": 180_000, "viral_score": 81},
+        {"id": "yt_m4", "platform": "youtube", "orientation": "9:16", "title": "Curiosidades incríveis da ciência", "channel": "Lab", "url": "https://www.youtube.com/shorts/m4", "views": 120_000, "viral_score": 79},
+        {"id": "yt_m5", "platform": "youtube", "orientation": "9:16", "title": "Fatos desconhecidos sobre a Antártida", "channel": "Mundo", "url": "https://www.youtube.com/shorts/m5", "views": 105_000, "viral_score": 78},
+        {"id": "yt_low", "platform": "youtube", "orientation": "9:16", "title": "Curiosidades rápidas sobre planetas", "channel": "Novo", "url": "https://www.youtube.com/shorts/low", "views": 1_200, "viral_score": 45},
+        # Spam de 1 hashtag isolada (título totalmente fora do assunto)
+        {"id": "yt_tagspam", "platform": "youtube", "orientation": "9:16", "title": "Ela gravou o dia da filha! #curiosidades #fofo", "channel": "Vlog", "url": "https://www.youtube.com/shorts/spam", "views": 48_000_000, "viral_score": 98},
+        # Spam de apostas / live bloqueado pelo Modo Repost
+        {"id": "yt_bet", "platform": "youtube", "orientation": "9:16", "title": "Curiosidades do tigrinho ganhe pix hoje", "channel": "Bet", "url": "https://www.youtube.com/shorts/bet", "views": 9_000_000, "viral_score": 97},
+        {"id": "yt_live", "platform": "youtube", "orientation": "9:16", "title": "Curiosidades do espaço", "channel": "Canal", "url": "https://www.youtube.com/shorts/live", "views": 500_000, "viral_score": 88, "is_live": True},
+    ]
+
+    monkeypatch.setattr(vr, "search_youtube_shorts", lambda *a, **kw: list(sample_yt))
+    monkeypatch.setattr(vr, "fetch_monitored_profiles", lambda *a, **kw: ([], []))
+    monkeypatch.setattr(vr, "load_settings", lambda: {"radar": {}})
+
+    res = vr.search_viral_videos(
+        niche="curiosidades",
+        source="youtube",
+        orientation="9:16",
+        sort_by="views",
+        strict_niche=True,
+        min_views=100_000,
+        repost_mode=True,
+        limit=10,
+    )
+    ids = [x["id"] for x in res["items"]]
+    assert ids == ["yt_m1", "yt_m2", "yt_m3", "yt_m4", "yt_m5"]
+    assert "yt_low" not in ids
+    assert "yt_tagspam" not in ids
+    assert "yt_bet" not in ids
+    assert "yt_live" not in ids
+    assert res["stats"]["top_views"] == 3_200_000
+    assert res["stats"]["mega_1m_count"] == 1
+    assert res["stats"]["viral_100k_count"] == 5
+    assert res["stats"]["min_views_relaxed"] is False
+    assert res["items"][0]["viral_tier"] == "mega"
+
+

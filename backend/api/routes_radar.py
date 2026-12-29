@@ -30,6 +30,7 @@ def get_niches() -> dict[str, Any]:
                 "label": v["label"],
                 "category": v.get("category", "Outros"),
                 "hashtags": v["hashtags"],
+                "visual_universal": bool(v.get("visual_universal", False)),
             }
             for k, v in NICHES.items()
         ],
@@ -53,6 +54,9 @@ def radar_search(req: RadarSearchRequest) -> dict[str, Any]:
         orientation=req.orientation,
         sort_by=req.sort_by,
         strict_niche=req.strict_niche,
+        min_views=req.min_views,
+        repost_mode=req.repost_mode,
+        include_global_visual=req.include_global_visual,
     )
 
 
