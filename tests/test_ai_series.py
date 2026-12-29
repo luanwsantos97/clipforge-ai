@@ -286,5 +286,105 @@ def test_retro_vintage_catalog_and_randomizer():
     assert r_rand.json()["prompt"]["retro_category"] == "tecnologias"
 
 
+def test_retro_antes_hoje_veo3_lipsync_and_hard_cut_render(monkeypatch, tmp_path):
+    import subprocess
+    import backend.core.ai_video_studio as avs
+    from backend.core.config import AI_SERIES_DIR, find_ffmpeg
+
+    # 1. Presets contêm estilo retro_vlog_golden, categoria antes_hoje e >= 4 prompts prontos Antes x Hoje
+    pr = client.get("/api/ai-series/presets")
+    assert pr.status_code == 200
+    pdata = pr.json()
+    assert any(s["id"] == "retro_vlog_golden" for s in pdata["visual_styles"])
+    assert any(c["id"] == "antes_hoje" for c in pdata["retro_categories"])
+    vlog_prompts = [p for p in pdata["ready_prompts"] if p.get("script_format") == "antes_hoje_host"]
+    assert len(vlog_prompts) >= 4
+
+    # 2. Geração determinística de roteiro Antes x Hoje (13 cenas x ~4s + Foto-Âncora + Veo 3 Lip-Sync)
+    series = generate_series_script(
+        premise="Antes x Hoje: do orelhão ao iPhone, 4shared ao Spotify e ruas vazias",
+        genre="nostalgia_retro",
+        num_chapters=1,
+        target_duration=55,
+        language="pt",
+        visual_style="retro_vlog_golden",
+        cta_mode="none",
+        script_format="antes_hoje_host",
+        ai_cfg={},
+        llm_fn=lambda u, s, c: None,
+    )
+    clip_id = None
+    try:
+        assert series["script_format"] == "antes_hoje_host"
+        assert "portrait photo" in (series.get("host_anchor_prompt") or "").lower()
+        ch = series["chapters"][0]
+        assert len(ch["scenes"]) == 13
+        assert ch["scenes"][0]["era"] == "hook"
+        assert ch["scenes"][0]["shot_role"] == "host"
+        assert ch["scenes"][1]["era"] == "antes"
+        assert ch["scenes"][2]["era"] == "hoje"
+        assert "Brazilian Portuguese" in ch["scenes"][0]["veo_flow_prompt"]
+        assert ch["scenes"][0]["narration"] in ch["scenes"][0]["veo_flow_prompt"]
+
+        # 3. Testa preservação de áudio nativo Lip-Sync + cortes secos (hard_cut) com 2 MP4s reais
+        ffmpeg = find_ffmpeg()
+        assert ffmpeg
+        ch["scenes"] = ch["scenes"][:2]
+        assets_dir = AI_SERIES_DIR / series["id"] / "ch_1"
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        for idx, (color, freq) in enumerate([("0x224466", 440), ("0x664422", 660)], start=1):
+            mp4_p = assets_dir / f"sc_{idx}_custom.mp4"
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", f"color=c={color}:s=540x960:r=30:d=2.4",
+                    "-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=44100:duration=2.4",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k",
+                    "-shortest",
+                    str(mp4_p),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            ch["scenes"][idx - 1]["custom_video_file"] = mp4_p.name
+
+        # Garante que Edge-TTS NUNCA é chamado quando use_clip_audio=True e os clipes já têm fala nativa!
+        tts_called = {"v": False}
+
+        def fail_if_tts(*a, **k):
+            tts_called["v"] = True
+            raise AssertionError("synthesize_narration não deve ser chamado quando use_clip_audio=True com MP4 contendo áudio!")
+
+        monkeypatch.setattr(avs, "synthesize_narration", fail_if_tts)
+
+        rec = render_series_chapter(
+            series=series,
+            chapter_number=1,
+            image_engine="flow_local",
+            bg_music_filename=None,
+            burn_subtitles=False,
+            show_chapter_badge=False,
+            use_clip_audio=True,
+            transition_mode="hard_cut",
+        )
+        clip_id = rec["id"]
+        assert tts_called["v"] is False
+        assert "flow_lipsync" in rec["used_engines"]
+        out_mp4 = CLIPS_DIR / f"{clip_id}.mp4"
+        assert out_mp4.exists()
+        assert avs._probe_has_audio(out_mp4) is True
+        meta = probe_video(out_mp4)
+        assert meta["width"] == 1080
+        assert meta["height"] == 1920
+        # 2 clipes de 2.4s em hard_cut => ~4.8s (sem sobreposição xfade)
+        assert 4.4 <= meta["duration"] <= 5.2
+    finally:
+        if clip_id:
+            client.delete(f"/api/clips/{clip_id}")
+        delete_series_project(series["id"])
+
+
+
 
 

@@ -65,6 +65,32 @@ def _probe_audio_duration(audio_path: Path, fallback: float = 3.5) -> float:
     except Exception:
         return fallback
 
+
+def _probe_has_audio(media_path: Path) -> bool:
+    """Verifica se um arquivo MP4/MOV/WEBM possui faixa de áudio real (ex.: fala lip-sync do Google Flow / Veo 3)."""
+    ffprobe = find_ffprobe()
+    if not ffprobe or not media_path.exists():
+        return False
+    proc = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(media_path),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return "audio" in (proc.stdout or "").lower()
+
 SERIES_GENRES: list[dict[str, str]] = [
     {
         "id": "novela",
@@ -166,6 +192,12 @@ VISUAL_STYLES: list[dict[str, str]] = [
         "palette": ("#1c1917", "#44403c", "#fbbf24"),
     },
     {
+        "id": "retro_vlog_golden",
+        "label": "Vlog Retrô Realista BR (Golden Hour · Estilo Veo 3)",
+        "prompt_suffix": "hyper-realistic vertical 9:16 live-action Brazilian footage, warm late-afternoon golden-hour natural sunlight, authentic everyday Brazilian street and home textures, natural skin tones, shallow depth of field, handheld documentary realism, no subtitles, no text, no watermark",
+        "palette": ("#271912", "#6b3e26", "#f59e0b"),
+    },
+    {
         "id": "vintage_50s_70s",
         "label": "Vintage Clássico 35mm (Anos 50, 60 & 70)",
         "prompt_suffix": "authentic 1950s 1960s 1970s vintage Kodachrome 35mm film photography aesthetic, warm nostalgic sepia and amber sunlight, classic mid-century Brazilian home and street details, gentle analog film grain, vertical 9:16, no text, no watermark",
@@ -237,6 +269,58 @@ READY_PROMPTS: list[dict[str, Any]] = [
         "visual_style": "cinematic",
         "cta_mode": "comment_debate",
         "premise": "Os parentes ricos brigam pela mansão no dia da leitura do testamento, mas ficam em choque quando o advogado revela que a avó deixou tudo para a vizinha que cuidou dela em silêncio por 8 anos.",
+    },
+    {
+        "id": "retro_antes_hoje_tecnologia",
+        "genre": "nostalgia_retro",
+        "retro_category": "antes_hoje",
+        "decade": "90s",
+        "script_format": "antes_hoje_host",
+        "target_duration": 55,
+        "title": "🎬 Antes × Hoje (Vlog Apresentador): Orelhão × iPhone, 4shared × Spotify, Locadora × Netflix e Ruas Vazias",
+        "chapters": 1,
+        "visual_style": "retro_vlog_golden",
+        "cta_mode": "none",
+        "premise": "Vídeo viral estilo Vlog Nostálgico Antes × Hoje com o mesmo jovem apresentador brasileiro em cena falando direto pra câmera sob luz dourada de fim de tarde: abre no contraste do orelhão azul com o iPhone na mão e alterna cortes rápidos de 4 segundos entre 4shared × Spotify, locadora de DVD × Netflix, amigos rindo na calçada × cada um no celular, álbum físico de fotos com a avó × galeria infinita, mesa de família reunida × mesa silenciosa nas telas, encerrando na rua de paralelepípedo cheia de crianças brincando × rua vazia hoje.",
+    },
+    {
+        "id": "retro_antes_hoje_infancia_rua",
+        "genre": "nostalgia_retro",
+        "retro_category": "antes_hoje",
+        "decade": "90s",
+        "script_format": "antes_hoje_host",
+        "target_duration": 55,
+        "title": "🎬 Antes × Hoje (Vlog Apresentador): Infância na Rua, Lan House, Fita K7 e Tarde Sem Celular",
+        "chapters": 1,
+        "visual_style": "retro_vlog_golden",
+        "cta_mode": "none",
+        "premise": "Vlog Nostálgico Antes × Hoje com jovem apresentador brasileiro em cena: contrasta em cortes secos de 4 segundos a infância de rua nos anos 90/2000 com o mundo de hoje — tocar campainha pra chamar o amigo × mandar mensagem no WhatsApp, jogar na lan house lado a lado × jogar online sozinho no quarto, assoprar fita de videogame × baixar jogo em segundos, esperar a mãe chamar no portão × notificação na tela, soltar pipa e jogar golzinho na rua × quartos fechados e ruas vazias.",
+    },
+    {
+        "id": "retro_antes_hoje_escola_amigos",
+        "genre": "nostalgia_retro",
+        "retro_category": "antes_hoje",
+        "decade": "2000s",
+        "script_format": "antes_hoje_host",
+        "target_duration": 55,
+        "title": "🎬 Antes × Hoje (Vlog Apresentador): Escola no Brasil — Mimeógrafo, Bilhetinho de Papel e Recreio Real",
+        "chapters": 1,
+        "visual_style": "retro_vlog_golden",
+        "cta_mode": "none",
+        "premise": "Vlog Nostálgico Antes × Hoje com jovem apresentador brasileiro em cena: contrasta em cenas curtas de 4 segundos a época da escola no Brasil — pesquisar trabalho na enciclopédia Barsa × perguntar pra IA em 2 segundos, passar bilhetinho dobrado na aula × conversar por grupo no celular, cheiro de álcool da prova no mimeógrafo × prova digital, caderno encapado com papel contact e figurinha × tablet, recreio correndo no pátio × alunos sentados olhando pra tela.",
+    },
+    {
+        "id": "retro_antes_hoje_familia_domingo",
+        "genre": "nostalgia_retro",
+        "retro_category": "antes_hoje",
+        "decade": "80s",
+        "script_format": "antes_hoje_host",
+        "target_duration": 55,
+        "title": "🎬 Antes × Hoje (Vlog Apresentador): Domingo em Família — Cadeira na Calçada, TV de Tubo e Visita Sem Avisar",
+        "chapters": 1,
+        "visual_style": "retro_vlog_golden",
+        "cta_mode": "none",
+        "premise": "Vlog Nostálgico Antes × Hoje com jovem apresentador brasileiro em cena: contrasta em cortes secos de 4 segundos os domingos de família no Brasil — visitar os avós de surpresa com bolo na mão × mandar só um bom dia no grupo, toda a família na frente de uma única TV de tubo × cada um no seu quarto com uma tela, cadeiras de fio na calçada conversando com vizinhos × portões fechados, câmera de filme 36 poses revelada na loja × mil fotos esquecidas na nuvem.",
     },
     {
         "id": "retro_brincadeiras_90",
@@ -697,6 +781,7 @@ READY_PROMPTS: list[dict[str, Any]] = [
 
 RETRO_CATEGORIES: list[dict[str, str]] = [
     {"id": "all", "label": "Tudo Retrô & Vintage"},
+    {"id": "antes_hoje", "label": "Antes × Hoje (Apresentador em Cena · Viral)"},
     {"id": "costumes", "label": "Costumes & Vida em Casa"},
     {"id": "tecnologias", "label": "Tecnologias & Aparelhos"},
     {"id": "habitos", "label": "Hábitos, Escola & Rua"},
@@ -783,6 +868,15 @@ RETRO_RANDOM_SEEDS: dict[str, list[str]] = {
         "alugar filme na locadora sexta à noite pela capa da fita VHS",
         "assoprar cartucho de videogame Atari, Super Nintendo ou Mega Drive",
     ],
+    "antes_hoje": [
+        "orelhão azul de rua × smartphone na mão",
+        "baixar MP3 no 4shared no PC de tubo × ouvir qualquer música em um toque no Spotify",
+        "escolher filme na locadora de DVD × escolher com um clique na Netflix",
+        "amigos reunidos rindo na calçada × cada um calado na tela do celular",
+        "álbum físico de fotos no sofá com a avó × milhares de fotos esquecidas na galeria",
+        "mesa de almoço cheia de conversa em família × todo mundo olhando pro celular",
+        "rua de paralelepípedo cheia de crianças brincando × rua silenciosa e vazia hoje",
+    ],
 }
 
 
@@ -834,6 +928,7 @@ def pick_random_retro_prompt(
         if other_seeds:
             picked_elements.append(random.choice(other_seeds))
 
+        is_antes_hoje = chosen_cat == "antes_hoje"
         call_llm = llm_fn or (generate_json if (use_ai and ai_cfg) else None)
         if call_llm is not None:
             system = (
@@ -846,7 +941,11 @@ def pick_random_retro_prompt(
                 f"Época: {chosen_dec_meta['label']}\n"
                 f"Tema principal: {cat_label}\n"
                 f"Elementos icônicos para incluir naturalmente: {', '.join(picked_elements)}\n"
-                "Gere uma premissa envolvente em estilo mini-série/documentário nostálgico:"
+                + (
+                    "Formato: Vlog Nostálgico 'Antes × Hoje' de 1 vídeo (~55s) com jovem apresentador brasileiro em cena contrastando passado × presente em cortes secos de 4s:"
+                    if is_antes_hoje
+                    else "Gere uma premissa envolvente em estilo mini-série/documentário nostálgico:"
+                )
             )
             try:
                 res = call_llm(user, system, ai_cfg or {})
@@ -856,34 +955,40 @@ def pick_random_retro_prompt(
                         "genre": "nostalgia_retro",
                         "retro_category": chosen_cat,
                         "decade": chosen_dec,
+                        "script_format": "antes_hoje_host" if is_antes_hoje else "standard",
+                        "target_duration": 55 if is_antes_hoje else 45,
                         "title": str(res.get("title") or f"Memórias {chosen_dec_meta['label']}: {cat_label}").strip(),
                         "premise": str(res["premise"]).strip(),
-                        "chapters": max(1, min(6, int(res.get("chapters") or 3))),
-                        "visual_style": chosen_dec_meta["visual_style"],
-                        "cta_mode": "comment_debate",
+                        "chapters": 1 if is_antes_hoje else max(1, min(6, int(res.get("chapters") or 3))),
+                        "visual_style": "retro_vlog_golden" if is_antes_hoje else chosen_dec_meta["visual_style"],
+                        "cta_mode": "none" if is_antes_hoje else "comment_debate",
                         "source": "ai_random",
                     }
             except Exception:
                 pass
 
         # Fallback combinatório instantâneo (nunca falha e sempre cria variações inéditas!)
-        if not fresh and not use_ai:
-            # Quando já rodou todo o catálogo sem IA, reembaralha o catálogo + gera 1 combinação nova
-            pass
         elem_txt = ", ".join(picked_elements[:-1]) + f" e {picked_elements[-1]}" if len(picked_elements) > 1 else picked_elements[0]
         return {
             "id": f"retro_mix_{uuid.uuid4().hex[:6]}",
             "genre": "nostalgia_retro",
             "retro_category": chosen_cat,
             "decade": chosen_dec,
-            "title": f"{cat_label} ({chosen_dec_meta['label']}): Só Quem Viveu Vai Lembrar!",
-            "premise": (
-                f"Viagem nostálgica autêntica por {chosen_dec_meta['label']} no Brasil focada em {cat_label.lower()}: "
-                f"relembrando em detalhes reais como era conviver com {elem_txt} — hábitos, sons, visuais e histórias que hoje parecem de outro mundo."
+            "script_format": "antes_hoje_host" if is_antes_hoje else "standard",
+            "target_duration": 55 if is_antes_hoje else 45,
+            "title": (
+                f"🎬 Antes × Hoje ({chosen_dec_meta['label']}): Só Quem Viveu Vai Sentir Isso!"
+                if is_antes_hoje
+                else f"{cat_label} ({chosen_dec_meta['label']}): Só Quem Viveu Vai Lembrar!"
             ),
-            "chapters": random.choice([3, 4]),
-            "visual_style": chosen_dec_meta["visual_style"],
-            "cta_mode": "comment_debate",
+            "premise": (
+                f"Vlog Nostálgico Antes × Hoje com o mesmo jovem apresentador brasileiro em cena sob luz dourada de fim de tarde, contrastando em cortes rápidos de 4 segundos: {elem_txt}."
+                if is_antes_hoje
+                else f"Viagem nostálgica autêntica por {chosen_dec_meta['label']} no Brasil focada em {cat_label.lower()}: relembrando em detalhes reais como era conviver com {elem_txt} — hábitos, sons, visuais e histórias que hoje parecem de outro mundo."
+            ),
+            "chapters": 1 if is_antes_hoje else random.choice([3, 4]),
+            "visual_style": "retro_vlog_golden" if is_antes_hoje else chosen_dec_meta["visual_style"],
+            "cta_mode": "none" if is_antes_hoje else "comment_debate",
             "source": "combinatorial_random",
         }
 
@@ -994,6 +1099,185 @@ def suggest_series_ideas(
     ]
 
 
+DEFAULT_BR_HOST_BIBLE = (
+    "Lucas, a charismatic 19-year-old Brazilian young man with warm olive-brown skin, "
+    "natural dark curly hair, friendly expressive eyes, wearing a fitted plain black cotton t-shirt "
+    "and a thin silver chain necklace. Candid everyday Brazilian style, warm late-afternoon golden-hour natural sunlight."
+)
+
+
+def _build_host_anchor_prompt(character_bible: str, language: str = "pt") -> str:
+    """Prompt dedicado (Passo 0) para gerar a Foto-Âncora do apresentador e fixar no Google Flow → Ingredients."""
+    bible = re.sub(r"\s+", " ", (character_bible or "").strip()) or DEFAULT_BR_HOST_BIBLE
+    return (
+        f"Medium chest-up candid portrait photo of {bible}. "
+        "Standing outdoors on a quiet sunlit Brazilian neighborhood street at late-afternoon golden hour, "
+        "looking naturally into the camera with a gentle nostalgic half-smile, "
+        "authentic real skin texture, warm soft sunlight rim on hair and shoulders, "
+        "soft blurred background, shot on 35mm lens, vertical 9:16 portrait photography, "
+        "ultra-realistic, strictly no text, no watermark."
+    )
+
+
+def _build_veo_flow_scene_prompt(
+    image_prompt: str,
+    narration: str,
+    character_bible: str,
+    shot_role: str = "host",
+    era: str = "",
+    language: str = "pt",
+) -> str:
+    """Monta prompt pronto para Google Flow / Veo 3 COM fala nativa lip-sync em Português do Brasil (estilo vlog viral)."""
+    vis = re.sub(r"\s+", " ", (image_prompt or "").strip()).rstrip(".")
+    narr = re.sub(r"\s+", " ", (narration or "").strip()).replace('"', "'")
+    bible = re.sub(r"\s+", " ", (character_bible or "").strip()) or DEFAULT_BR_HOST_BIBLE
+    short_bible = bible if len(bible) <= 220 else bible[:220].rsplit(" ", 1)[0].rstrip(",.;:")
+
+    lang_spoken = {
+        "pt": "authentic Brazilian Portuguese",
+        "en": "natural conversational American English",
+        "es": "authentic Latin American Spanish",
+    }.get(language, "authentic Brazilian Portuguese")
+
+    era_light = (
+        "Warm late-afternoon golden-hour Brazilian natural daylight, slightly nostalgic analog color warmth, subtle handheld camera movement"
+        if era in ("antes", "hook", "")
+        else "Natural late-afternoon indoor/outdoor modern Brazilian lighting, crisp candid smartphone/mirrorless realism, subtle handheld movement"
+    )
+
+    if shot_role == "broll":
+        speech_block = (
+            f'Off-screen warm nostalgic young Brazilian male voiceover speaking naturally in {lang_spoken} (clear voice, emotional conversational pacing): "{narr}".'
+            if narr
+            else "Natural subtle Brazilian ambient audio, no music."
+        )
+        return (
+            f"Vertical 9:16 hyper-realistic live-action video in Brazil (4-second shot). {vis}. "
+            f"{speech_block} {era_light}, authentic everyday textures, subtle ambient room/street sound, "
+            "strictly no on-screen subtitles, no text overlays, no watermarks."
+        )
+
+    speech_block = (
+        f'The presenter looks directly into the camera with natural micro-expressions and speaks warmly in {lang_spoken} (accurate natural lip-sync, conversational nostalgic tone, clear crisp voice): "{narr}".'
+        if narr
+        else "The presenter looks warmly at the camera with a gentle nostalgic expression."
+    )
+    return (
+        f"Vertical 9:16 hyper-realistic live-action video in Brazil (4-second shot). "
+        f"Keep the EXACT same presenter from the reference image ({short_bible}). "
+        f"{vis}. {speech_block} {era_light}, shallow depth of field, authentic everyday Brazilian environment, "
+        "subtle natural ambient sound, strictly no on-screen subtitles, no text overlays, no watermarks."
+    )
+
+
+def _fallback_antes_hoje_script(
+    premise: str,
+    num_chapters: int,
+    scenes_per_chapter: int,
+    language: str,
+    visual_style: str,
+) -> dict[str, Any]:
+    """Roteiro determinístico de alta qualidade no formato viral 'Antes × Hoje (Apresentador em Cena · cortes de 4s)'."""
+    bible = DEFAULT_BR_HOST_BIBLE
+    low_p = (premise or "").lower()
+
+    if any(k in low_p for k in ("escola", "mimeógrafo", "recreio", "caderno", "barsa")):
+        base_scenes = [
+            ("hook", "host", "Bizarro pensar que eu vivi na mesma época do mimeógrafo cheirando a álcool e da inteligência artificial.", "Lucas standing in a sunlit Brazilian school hallway holding a vintage blue-ink mimeograph exam sheet in one hand and a modern smartphone in the other, medium shot"),
+            ("antes", "host", "Antes, pra fazer um trabalho escolar a gente passava a tarde folheando a enciclopédia Barsa.", "Lucas sitting at a wooden library table surrounded by thick vintage Brazilian Barsa encyclopedia volumes, flipping pages thoughtfully, warm sunlit window"),
+            ("hoje", "broll", "Hoje, qualquer resposta aparece pronta na tela em menos de dois segundos.", "Close-up of hands typing on a modern smartphone screen showing instant search answers on a quiet bedroom desk, soft daylight"),
+            ("antes", "host", "A gente dobrava bilhetinho de papel no fundo da sala torcendo pro professor não ver.", "Lucas smiling nostalgically inside a classic Brazilian wooden-desk classroom holding a neatly folded lined notebook paper note, late afternoon sunbeams"),
+            ("hoje", "broll", "Hoje, todo mundo conversa no grupo da turma sem nem levantar a cabeça.", "Teenagers sitting in a modern classroom glancing down quietly at glowing smartphones under their desks, candid realism"),
+            ("antes", "host", "Antes, a prova chegava quentinha da sala dos professores com aquele cheiro inesquecível de álcool.", "Lucas holding a purple-ink mimeographed worksheet near his face smiling warmly in a classic Brazilian classroom"),
+            ("hoje", "broll", "Hoje, até o boletim e as tarefas vivem presos dentro de um aplicativo.", "Over-the-shoulder shot of a student scrolling through a clean school portal on a tablet in a modern room"),
+            ("antes", "host", "No recreio, o pátio inteiro corria, gritava e disputava golzinho até tocar o sinal.", "Lucas standing at the edge of a sunny Brazilian school courtyard while kids joyfully run and play soccer in soft-focus background"),
+            ("hoje", "broll", "Hoje, metade do pátio passa o intervalo inteiro sentada olhando pro celular.", "Students sitting side by side along a school courtyard bench silently looking down at their smartphones, warm natural afternoon light"),
+            ("antes", "host", "Antes, a gente encapava cada caderno com papel contact e guardava figurinha na contracapa.", "Lucas at a cozy Brazilian wooden table smoothing clear plastic cover onto a vintage spiral notebook next to colorful stickers"),
+            ("hoje", "broll", "Hoje, tudo cabe numa pasta digital que quase ninguém volta pra reler.", "Close-up of fingers swiping folders on a sleek laptop screen in a minimalist modern desk setup"),
+            ("antes", "host", "A escola era barulhenta, imperfeita, mas cheia de histórias que ficaram pra sempre.", "Lucas walking slowly down an empty golden-hour Brazilian school corridor looking back warmly at the camera"),
+            ("hoje", "broll", "Hoje, ficou tudo mais fácil — mas a saudade daquela época não cabe em nenhuma tela.", "Quiet sunlit Brazilian school courtyard at golden hour with an empty soccer ball resting near the goal post, poetic still shot"),
+        ]
+        title = "Antes × Hoje: A Escola no Brasil Que Nunca Mais Volta"
+    elif any(k in low_p for k in ("domingo", "família", "avó", "calçada", "visita")):
+        base_scenes = [
+            ("hook", "host", "Bizarro pensar que eu vivi na época em que domingo era visita sem avisar — e hoje é só uma mensagem.", "Lucas standing by an old Brazilian iron porch gate at golden hour holding a warm homemade cake in one hand and looking at a smartphone in the other"),
+            ("antes", "host", "Antes, a família inteira se espremia no sofá na frente de uma única TV de tubo.", "Lucas sitting on a cozy floral-fabric sofa in a classic 1990s Brazilian living room with a glowing CRT television on a wooden rack, warm tungsten and sunset light"),
+            ("hoje", "broll", "Hoje, cada um assiste alguma coisa diferente trancado no próprio quarto.", "Quiet hallway of a modern Brazilian home showing closed bedroom doors with faint blue screen light underneath, late evening"),
+            ("antes", "host", "A gente chegava na casa da vó sem avisar, só pelo cheiro de café passado na hora.", "Lucas standing warmly in a nostalgic Brazilian kitchen with a clay water filter, enamel coffee pot and warm afternoon sun streaming through lace curtains"),
+            ("hoje", "broll", "Hoje, a gente manda um bom dia rápido no grupo e promete passar lá semana que vem.", "Close-up of hands sending a quick message on a smartphone while sitting alone on a modern couch"),
+            ("antes", "host", "No fim da tarde, todo mundo colocava cadeira de fio na calçada pra conversar com os vizinhos.", "Lucas sitting on a classic Brazilian spaghetti-cord lawn chair on a sunlit neighborhood sidewalk with smiling neighbors chatting in soft background"),
+            ("hoje", "broll", "Hoje, os portões ficam fechados e quase ninguém sabe o nome de quem mora ao lado.", "Quiet modern Brazilian residential street at sunset with tall closed metal gates and empty sidewalks, golden hour"),
+            ("antes", "host", "Antes, a gente tirava trinta e seis fotos no filme e esperava dias pra revelar cada sorriso.", "Lucas holding a vintage 1990s point-and-shoot film camera beside a wooden table with printed glossy family photos"),
+            ("hoje", "broll", "Hoje, temos milhares de fotos no celular, mas quase nunca sentamos pra ver.", "Close-up of hands rapidly scrolling through an endless photo gallery on a smartphone"),
+            ("antes", "host", "A mesa de domingo juntava três gerações rindo alto até escurecer.", "Lucas sitting at a warm Brazilian Sunday lunch table full of homemade dishes surrounded by smiling family members in soft focus"),
+            ("hoje", "broll", "Hoje, dividimos a mesma mesa, mas cada um olha pra uma tela diferente.", "Modern dining table where family members sit together silently looking down at their smartphones"),
+            ("antes", "host", "A gente tinha bem menos conforto, mas tinha presença de verdade.", "Lucas standing on a warm sunlit Brazilian veranda looking thoughtfully at the camera at golden hour"),
+            ("hoje", "broll", "Hoje, o silêncio tomou conta dos domingos que antes enchiam a casa de vida.", "Empty sunlit Brazilian porch with two vintage woven lawn chairs bathed in late-afternoon golden sun, peaceful nostalgic closing shot"),
+        ]
+        title = "Antes × Hoje: O Domingo em Família no Brasil"
+    else:
+        # Clássico viral idêntico ao ritmo do vídeo de referência (13 cenas × ~4s = ~52s)
+        base_scenes = [
+            ("hook", "host", "Bizarro pensar que eu vivi na mesma época do orelhão de rua e do iPhone.", "Lucas standing on a sunlit Brazilian neighborhood sidewalk right next to a classic blue Brazilian public payphone (orelhão), holding a modern smartphone in his hand while glancing warmly at the camera, medium vertical shot"),
+            ("antes", "host", "A gente passava horas baixando nossas músicas favoritas no computador antigo.", "Lucas sitting in a nostalgic early-2000s Brazilian bedroom beside a beige CRT desktop computer monitor, stacks of burned CD-Rs and a silver boombox on a wooden desk, warm late afternoon window sunlight"),
+            ("hoje", "broll", "E hoje temos milhares de músicas ao alcance de um toque no celular.", "Close-up of young hands holding a modern smartphone outdoors at golden hour tapping a music streaming playlist, soft warm bokeh"),
+            ("antes", "host", "Vivemos a época de escolher filmes pela capa nas locadoras de DVD.", "Lucas standing inside a cozy classic Brazilian neighborhood DVD rental store aisle lined with colorful movie shelves, holding a plastic DVD case in his hands, warm nostalgic lighting"),
+            ("hoje", "broll", "E hoje escolhemos o que assistir com um clique sentados no sofá.", "Over-the-shoulder shot in a cozy modern living room with a hand pressing a remote control toward a glowing streaming menu on a flat-screen TV"),
+            ("antes", "host", "Antes, a gente se reunia na calçada pra conversar e dar risadas até escurecer.", "Lucas sitting on a Brazilian neighborhood street curb laughing warmly with three Brazilian friends and a worn leather soccer ball beside them, warm golden sunset light"),
+            ("hoje", "broll", "Hoje estamos juntos no mesmo lugar, mas cada um perdido na tela do celular.", "Four young friends sitting together on a curb at dusk, all silently looking down at their glowing smartphones instead of talking"),
+            ("antes", "host", "Antes, tínhamos poucas fotografias — mas cada uma guardava uma lembrança inteira.", "Lucas sitting on a classic Brazilian floral-patterned sofa next to his smiling grandmother flipping through an open physical photo album, vintage CRT TV softly visible in the cozy living room"),
+            ("hoje", "broll", "Hoje, temos milhares de fotos no bolso, mas tão pouco tempo pra recordar.", "Close-up of hands quickly scrolling through an infinite grid of photos on a smartphone screen in soft warm light"),
+            ("antes", "host", "Vivemos uma época em que a mesa do jantar reunia a família de verdade.", "Warm candid view of a Brazilian family gathered around a wooden dinner table passing homemade food, laughing and talking together in warm evening light"),
+            ("hoje", "broll", "Hoje, dividimos a mesma mesa, mas já não compartilhamos os mesmos momentos.", "Modern family seated around the same dinner table, each person quietly absorbed in their own smartphone screen"),
+            ("antes", "host", "Antes, as ruas eram cheias de crianças, brincadeiras e risadas no fim da tarde.", "Lucas standing on a sunlit Brazilian cobblestone street smiling warmly while neighborhood children play marbles, kick a soccer ball and fly a kite in the golden-hour background"),
+            ("hoje", "broll", "Hoje, o silêncio tomou conta das ruas que guardam a nossa infância.", "Quiet empty sunlit Brazilian cobblestone street at golden hour with a single bicycle parked under a leafy tree, long warm sunset shadows, poetic closing shot"),
+        ]
+        title = "Antes × Hoje: Eu Vivi do Orelhão ao iPhone"
+
+    chosen_scenes = base_scenes[: max(5, min(len(base_scenes), scenes_per_chapter))]
+    motions = ["zoom_in", "pan_right", "zoom_out", "pan_left"]
+    scenes_out: list[dict[str, Any]] = []
+    for idx, (era, role, narr, img_p) in enumerate(chosen_scenes, start=1):
+        scenes_out.append(
+            {
+                "scene_number": idx,
+                "era": era,
+                "shot_role": role,
+                "narration": narr,
+                "image_prompt": f"{img_p}, {_style_info(visual_style)['prompt_suffix']}",
+                "veo_flow_prompt": _build_veo_flow_scene_prompt(img_p, narr, bible, shot_role=role, era=era, language=language),
+                "motion": motions[(idx - 1) % len(motions)],
+            }
+        )
+
+    chapters: list[dict[str, Any]] = []
+    for ch in range(1, num_chapters + 1):
+        ch_scenes = [dict(s) for s in scenes_out]
+        chapters.append(
+            {
+                "chapter_number": ch,
+                "title": title if num_chapters == 1 else f"Parte {ch} — {title}",
+                "hook": ch_scenes[0]["narration"],
+                "cliffhanger": ch_scenes[-1]["narration"],
+                "caption": (
+                    f"{ch_scenes[0]['narration']}\n\n"
+                    "Qual dessas lembranças bateu mais forte em você? Conta aqui nos comentários 👇\n\n"
+                    "#nostalgia #anos90 #anos2000 #infancia #antesehoje #brasil"
+                ),
+                "scenes": ch_scenes,
+                "rendered_clip_id": None,
+            }
+        )
+
+    return {
+        "series_title": title,
+        "character_bible": bible,
+        "host_anchor_prompt": _build_host_anchor_prompt(bible, language),
+        "script_format": "antes_hoje_host",
+        "chapters": chapters,
+    }
+
+
 def _fallback_series_script(
     premise: str,
     genre: str,
@@ -1067,12 +1351,21 @@ def generate_series_script(
     visual_style: str = "cinematic",
     cta_mode: str = "follow_next",
     extra_instructions: str = "",
+    script_format: str = "standard",
     ai_cfg: dict[str, Any] | None = None,
     llm_fn=None,
 ) -> dict[str, Any]:
     """Gera roteiro completo multi-capítulos pronto para virar vídeos 9:16 em série."""
     num_ch = max(1, min(10, int(num_chapters or 3)))
-    scenes_per_ch = 4 if target_duration <= 35 else (5 if target_duration <= 50 else 6)
+    req_fmt = str(script_format or "standard").strip().lower()
+    if req_fmt == "standard" and visual_style == "retro_vlog_golden" and genre == "nostalgia_retro":
+        req_fmt = "antes_hoje_host"
+    is_antes_hoje = req_fmt == "antes_hoje_host"
+
+    if is_antes_hoje:
+        scenes_per_ch = 9 if target_duration <= 40 else (11 if target_duration <= 50 else 13)
+    else:
+        scenes_per_ch = 4 if target_duration <= 35 else (5 if target_duration <= 50 else 6)
     g = _genre_info(genre)
     st = _style_info(visual_style)
     lang_map = {"pt": "Português do Brasil (natural, envolvente, ritmo de Reels/TikTok)", "en": "English (US, punchy Reels/Shorts pacing)", "es": "Español latino (ritmo ágil de Reels/TikTok)"}
@@ -1083,48 +1376,80 @@ def generate_series_script(
         "none": "Encerre de forma cinematográfica sem CTA explícito.",
     }
 
-    retro_br_rules = ""
-    if genre == "nostalgia_retro":
-        retro_br_rules = (
-            "\nREGRAS ESPECÍFICAS PARA NOSTALGIA RETRÔ 100% BRASILEIRA (ANOS 80, 90 E 2000):\n"
-            "- PROIBIDO inventar ficção científica, portais mágicos ou cenários americanos! Foque 100% em MEMÓRIAS REAIS E COTIDIANAS DO BRASIL nos anos 80, 90 e 2000.\n"
-            "- Inclua detalhes reais que geram avalanche de comentários nostálgicos no Brasil: brincadeiras de rua (taco/bets, queimada, bolinha de gude, pião, pipa, carrinho de rolimã, esconde-esconde, tazos), "
-            "tecnologias da época no Brasil (TV de tubo com bombril na antena, fita VHS da locadora, caneta Bic rebobinando fita K7, assoprar cartucho de videogame, orelhão de ficha/cartão, internet discada depois da meia-noite, lan house, MSN, Orkut, celular tijolão), "
-            "roupas e estilo brasileiro (Kichute, Conga, All Star, chinelo Rider, sandália Melissa, jaqueta jeans, pochete, calça larga), "
-            "e cultura/casa brasileira (família reunida na novela das 8, desenhos de sábado de manhã, prova com cheiro de álcool do mimeógrafo, geladinho/chup-chup, pão na chapa, vizinhos sentados na calçada).\n"
-            "- Nos 'image_prompt' em inglês, descreva explicitamente cenários brasileiros autênticos ('authentic 1990s Brazilian neighborhood street / Brazilian living room with ceramic tiled floor, CRT television, vintage VHS tapes, warm nostalgic analog photography, Brazilian family/kids').\n"
+    if is_antes_hoje:
+        pairs_cnt = (scenes_per_ch - 1) // 2
+        system_prompt = (
+            "Você é um roteirista e diretor de cinema viral especialista no formato RETRÔ 'ANTES × HOJE (APRESENTADOR EM CENA)' para Reels/TikTok/Shorts feitos no Google Veo 3 / Flow.\n"
+            "ESTRUTURA EXATA (como os maiores virais de nostalgia brasileira):\n"
+            f"1. Escreva TODA a narração, título e legenda em {lang_map.get(language, lang_map['pt'])} — tom íntimo, nostálgico, natural e humano (como um jovem conversando com um amigo, ZERO tom de locutor comercial).\n"
+            f"2. Gere EXATAMENTE {num_ch} capítulo(s) com EXATAMENTE {scenes_per_ch} cenas ultracurtas de ~4 segundos cada:\n"
+            "   - CENA 1 (`era: \"hook\"`, `shot_role: \"host\"`): Gancho forte de abertura apresentando o choque de gerações (ex.: 'Bizarro pensar que eu vivi na mesma época do ... e do ...').\n"
+            f"   - CENAS 2 a {scenes_per_ch}: EXATAMENTE {pairs_cnt} pares alternando diretamente `era: \"antes\"` → `era: \"hoje\"`! Cada par contrasta uma memória REAL e icônica do Brasil (anos 80/90/2000) com o hábito moderno de hoje.\n"
+            "   - A ÚLTIMA cena (`hoje`) deve encerrar com uma frase poética e arrepiante que dê nó na garganta (sem pedir like/inscrição na fala!).\n"
+            "3. REGRA DE OURO DE RITMO (VEO 3 LIP-SYNC): Cada cena deve ter APENAS 1 frase curta de 10 a 16 palavras (fala confortável em 3.5s–4.5s para caber inteira dentro de 1 clipe Veo 3!).\n"
+            "4. Defina na `character_bible` (EM INGLÊS) um ÚNICO jovem apresentador brasileiro fixo (idade ~19-22, aparência natural, roupa simples constante como camiseta preta e correntinha fina) que aparece fisicamente DENTRO dos cenários nostálgicos falando direto pra câmera (`shot_role: \"host\"`), alternando com cenas B-roll/close-up (`shot_role: \"broll\"`) principalmente nos contrastes modernos (`hoje`) e no plano final poético.\n"
+            f"5. Todos os `image_prompt` devem ser em INGLÊS, descrevendo cenários 100% BRASILEIROS reais (rua de paralelepípedo, orelhão azul, calçada, sala de casa brasileira com sofá floral e TV de tubo, locadora de bairro, PC bege CRT), no estilo: {st['prompt_suffix']}. PROIBIDO texto legível na tela ou legendas!\n"
+            "6. Responda EXCLUSIVAMENTE em JSON válido no formato:\n"
+            '{\n'
+            '  "series_title": "Título curto e emocional",\n'
+            '  "character_bible": "Exact fixed visual description in English of the single Brazilian young presenter (age, skin, hair, outfit)",\n'
+            '  "chapters": [\n'
+            '    {\n'
+            '      "chapter_number": 1,\n'
+            '      "title": "Título curto impactante",\n'
+            '      "hook": "Frase da Cena 1",\n'
+            '      "cliffhanger": "Frase poética final",\n'
+            '      "caption": "Legenda nostálgica com pergunta para comentários e hashtags",\n'
+            '      "scenes": [\n'
+            '        {"scene_number": 1, "era": "hook", "shot_role": "host", "narration": "1 frase curta (10-16 palavras)", "image_prompt": "Detailed live-action Brazilian vertical scene in English without text", "motion": "zoom_in"}\n'
+            '      ]\n'
+            '    }\n'
+            '  ]\n'
+            '}'
         )
+    else:
+        retro_br_rules = ""
+        if genre == "nostalgia_retro":
+            retro_br_rules = (
+                "\nREGRAS ESPECÍFICAS PARA NOSTALGIA RETRÔ 100% BRASILEIRA (ANOS 80, 90 E 2000):\n"
+                "- PROIBIDO inventar ficção científica, portais mágicos ou cenários americanos! Foque 100% em MEMÓRIAS REAIS E COTIDIANAS DO BRASIL nos anos 80, 90 e 2000.\n"
+                "- Inclua detalhes reais que geram avalanche de comentários nostálgicos no Brasil: brincadeiras de rua (taco/bets, queimada, bolinha de gude, pião, pipa, carrinho de rolimã, esconde-esconde, tazos), "
+                "tecnologias da época no Brasil (TV de tubo com bombril na antena, fita VHS da locadora, caneta Bic rebobinando fita K7, assoprar cartucho de videogame, orelhão de ficha/cartão, internet discada depois da meia-noite, lan house, MSN, Orkut, celular tijolão), "
+                "roupas e estilo brasileiro (Kichute, Conga, All Star, chinelo Rider, sandália Melissa, jaqueta jeans, pochete, calça larga), "
+                "e cultura/casa brasileira (família reunida na novela das 8, desenhos de sábado de manhã, prova com cheiro de álcool do mimeógrafo, geladinho/chup-chup, pão na chapa, vizinhos sentados na calçada).\n"
+                "- Nos 'image_prompt' em inglês, descreva explicitamente cenários brasileiros autênticos ('authentic 1990s Brazilian neighborhood street / Brazilian living room with ceramic tiled floor, CRT television, vintage VHS tapes, warm nostalgic analog photography, Brazilian family/kids').\n"
+            )
 
-    system_prompt = (
-        "Você é um roteirista profissional especialista em MINI-NOVELAS e SÉRIES VIRAIS 9:16 (TikTok, Instagram Reels, Facebook Reels, YouTube Shorts) "
-        "que geram retenção máxima, seguidores e conversão.\n"
-        "REGRAS OBRIGATÓRIAS:\n"
-        f"1. Escreva TODA a narração, títulos, hooks e legendas em: {lang_map.get(language, lang_map['pt'])}.\n"
-        f"2. Gere EXATAMENTE {num_ch} capítulo(s) conectados em sequência contínua (Parte 1, Parte 2...).\n"
-        f"3. Cada capítulo deve ter EXATAMENTE {scenes_per_ch} cenas curtas e dinâmicas (1 a 2 frases impactantes de narração por cena, ~14 a 24 palavras por cena).\n"
-        "4. A Cena 1 de cada capítulo SEMPRE abre com um gancho chocante/curioso nos 3 primeiros segundos.\n"
-        f"5. Estratégia de conversão/fechamento: {cta_map.get(cta_mode, cta_map['follow_next'])}\n"
-        "6. Crie uma 'character_bible' em INGLÊS descrevendo aparência fixa dos personagens (idade, cabelo, roupa, ambiente) e REPITA essa descrição dentro de cada 'image_prompt' (em INGLÊS) para manter consistência visual!\n"
-        f"7. Todos os 'image_prompt' devem ser em INGLÊS, sem texto na imagem, no estilo: {st['prompt_suffix']}.\n"
-        f"{retro_br_rules}"
-        "8. Responda EXCLUSIVAMENTE em JSON válido no formato:\n"
-        '{\n'
-        '  "series_title": "Título chamativo da série",\n'
-        '  "character_bible": "Visual description in English of protagonists and key locations",\n'
-        '  "chapters": [\n'
-        '    {\n'
-        '      "chapter_number": 1,\n'
-        '      "title": "Parte 1 — Título curto impactante",\n'
-        '      "hook": "Frase gancho de abertura",\n'
-        '      "cliffhanger": "Frase final de conversão",\n'
-        '      "caption": "Legenda pronta para postar com CTA e hashtags",\n'
-        '      "scenes": [\n'
-        '        {"scene_number": 1, "narration": "Texto falado desta cena", "image_prompt": "Detailed visual prompt in English", "motion": "zoom_in"}\n'
-        '      ]\n'
-        '    }\n'
-        '  ]\n'
-        '}'
-    )
+        system_prompt = (
+            "Você é um roteirista profissional especialista em MINI-NOVELAS e SÉRIES VIRAIS 9:16 (TikTok, Instagram Reels, Facebook Reels, YouTube Shorts) "
+            "que geram retenção máxima, seguidores e conversão.\n"
+            "REGRAS OBRIGATÓRIAS:\n"
+            f"1. Escreva TODA a narração, títulos, hooks e legendas em: {lang_map.get(language, lang_map['pt'])}.\n"
+            f"2. Gere EXATAMENTE {num_ch} capítulo(s) conectados em sequência contínua (Parte 1, Parte 2...).\n"
+            f"3. Cada capítulo deve ter EXATAMENTE {scenes_per_ch} cenas curtas e dinâmicas (1 a 2 frases impactantes de narração por cena, ~14 a 24 palavras por cena).\n"
+            "4. A Cena 1 de cada capítulo SEMPRE abre com um gancho chocante/curioso nos 3 primeiros segundos.\n"
+            f"5. Estratégia de conversão/fechamento: {cta_map.get(cta_mode, cta_map['follow_next'])}\n"
+            "6. Crie uma 'character_bible' em INGLÊS descrevendo aparência fixa dos personagens (idade, cabelo, roupa, ambiente) e REPITA essa descrição dentro de cada 'image_prompt' (em INGLÊS) para manter consistência visual!\n"
+            f"7. Todos os 'image_prompt' devem ser em INGLÊS, sem texto na imagem, no estilo: {st['prompt_suffix']}.\n"
+            f"{retro_br_rules}"
+            "8. Responda EXCLUSIVAMENTE em JSON válido no formato:\n"
+            '{\n'
+            '  "series_title": "Título chamativo da série",\n'
+            '  "character_bible": "Visual description in English of protagonists and key locations",\n'
+            '  "chapters": [\n'
+            '    {\n'
+            '      "chapter_number": 1,\n'
+            '      "title": "Parte 1 — Título curto impactante",\n'
+            '      "hook": "Frase gancho de abertura",\n'
+            '      "cliffhanger": "Frase final de conversão",\n'
+            '      "caption": "Legenda pronta para postar com CTA e hashtags",\n'
+            '      "scenes": [\n'
+            '        {"scene_number": 1, "narration": "Texto falado desta cena", "image_prompt": "Detailed visual prompt in English", "motion": "zoom_in"}\n'
+            '      ]\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
     user_prompt = (
         f"Gênero: {g['label']} ({g['desc']})\n"
         f"Premissa / Ideia da Série: {premise.strip()}\n"
@@ -1142,7 +1467,15 @@ def generate_series_script(
         parsed = None
 
     if not parsed:
-        parsed = _fallback_series_script(premise, genre, num_ch, scenes_per_ch, language, visual_style, cta_mode)
+        if is_antes_hoje:
+            parsed = _fallback_antes_hoje_script(premise, num_ch, scenes_per_ch, language, visual_style)
+        else:
+            parsed = _fallback_series_script(premise, genre, num_ch, scenes_per_ch, language, visual_style, cta_mode)
+
+    char_bible = str(parsed.get("character_bible") or (DEFAULT_BR_HOST_BIBLE if is_antes_hoje else "")).strip()
+    host_anchor_prompt = str(parsed.get("host_anchor_prompt") or "").strip()
+    if is_antes_hoje and not host_anchor_prompt:
+        host_anchor_prompt = _build_host_anchor_prompt(char_bible, language)
 
     # Normaliza campos e garante estrutura limpa
     motions = ["zoom_in", "pan_right", "zoom_out", "pan_left"]
@@ -1157,14 +1490,28 @@ def generate_series_script(
             mot = str(sc.get("motion") or motions[(s_idx - 1) % len(motions)]).lower()
             if mot not in ("zoom_in", "zoom_out", "pan_left", "pan_right"):
                 mot = motions[(s_idx - 1) % len(motions)]
-            clean_scenes.append(
-                {
-                    "scene_number": s_idx,
-                    "narration": narr,
-                    "image_prompt": str(sc.get("image_prompt") or f"Cinematic dramatic scene: {narr}").strip(),
-                    "motion": mot,
-                }
-            )
+            img_p = str(sc.get("image_prompt") or f"Cinematic dramatic scene: {narr}").strip()
+
+            sc_obj: dict[str, Any] = {
+                "scene_number": s_idx,
+                "narration": narr,
+                "image_prompt": img_p,
+                "motion": mot,
+            }
+            if is_antes_hoje:
+                era = str(sc.get("era") or ("hook" if s_idx == 1 else ("antes" if s_idx % 2 == 0 else "hoje"))).lower()
+                if era not in ("hook", "antes", "hoje"):
+                    era = "hook" if s_idx == 1 else ("antes" if s_idx % 2 == 0 else "hoje")
+                shot_role = str(sc.get("shot_role") or ("host" if era in ("hook", "antes") else "broll")).lower()
+                if shot_role not in ("host", "broll"):
+                    shot_role = "host" if era in ("hook", "antes") else "broll"
+                veo_p = str(sc.get("veo_flow_prompt") or "").strip() or _build_veo_flow_scene_prompt(
+                    img_p, narr, char_bible, shot_role=shot_role, era=era, language=language
+                )
+                sc_obj["era"] = era
+                sc_obj["shot_role"] = shot_role
+                sc_obj["veo_flow_prompt"] = veo_p
+            clean_scenes.append(sc_obj)
         if not clean_scenes:
             continue
         clean_chapters.append(
@@ -1188,7 +1535,9 @@ def generate_series_script(
         "visual_style": visual_style,
         "cta_mode": cta_mode,
         "target_duration": target_duration,
-        "character_bible": str(parsed.get("character_bible") or "").strip(),
+        "script_format": "antes_hoje_host" if is_antes_hoje else "standard",
+        "character_bible": char_bible,
+        "host_anchor_prompt": host_anchor_prompt,
         "chapters": clean_chapters,
     }
     return save_series_project(series_obj)
@@ -1743,25 +2092,30 @@ def _fit_uploaded_video_scene(
     out_mp4: Path,
     ffmpeg: str,
     visual_style: str = "cinematic",
+    loop_to_fit: bool = True,
 ) -> None:
     """Adapta um clipe MP4 (Google Flow / Veo / fal.ai / Pexels / Pixabay) para 1080x1920 30fps na duração exata."""
-    dur = max(1.2, float(duration_sec))
+    dur = max(1.0, float(duration_sec))
     style_extra = ",eq=contrast=1.06:saturation=1.12,noise=alls=6:allf=t+u" if visual_style == "vhs_90s" else ""
     vf = (
         f"scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,"
         f"crop={OUT_W}:{OUT_H},setsar=1,fps=30{style_extra}"
     )
-    proc = subprocess.run(
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    if loop_to_fit:
+        cmd.extend(["-stream_loop", "-1"])
+    cmd.extend(
         [
-            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-            "-stream_loop", "-1",
             "-i", str(src_mp4),
             "-t", f"{dur:.3f}",
             "-vf", vf,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
             "-pix_fmt", "yuv420p", "-an",
             str(out_mp4),
-        ],
+        ]
+    )
+    proc = subprocess.run(
+        cmd,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -2107,6 +2461,43 @@ def _join_scenes_with_xfade(
         )
 
 
+def _join_scenes_hard_cut(
+    scene_videos: list[Path],
+    out_mp4: Path,
+    ffmpeg: str,
+) -> None:
+    """Une todas as cenas com cortes secos cinematográficos instantâneos (estilo Vlog / Veo 3, sem crossfade no rosto!)."""
+    if len(scene_videos) <= 1:
+        shutil.copy2(scene_videos[0], out_mp4)
+        return
+    v_list = out_mp4.parent / "v_hard_cut_concat.txt"
+    v_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_videos), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "concat", "-safe", "0", "-i", str(v_list),
+            "-c", "copy", "-an",
+            str(out_mp4),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0 or not out_mp4.exists():
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", str(v_list),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+                "-pix_fmt", "yuv420p", "-r", "30", "-an",
+                str(out_mp4),
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+
 def _render_transparent_chapter_badge(badge_text: str, out_png: Path) -> Path:
     """Cria overlay RGBA transparente 1080x1920 contendo apenas o selo 'PARTE X' fixo e nítido."""
     overlay = Image.new("RGBA", (OUT_W, OUT_H), (0, 0, 0, 0))
@@ -2122,7 +2513,7 @@ def _render_transparent_chapter_badge(badge_text: str, out_png: Path) -> Path:
     box_h = 68
     x0 = (OUT_W - box_w) // 2
     y0 = 110
-    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=34, fill=(10, 10, 14, 190), outline=(168, 85, 247, 230), width=3)
+    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=34, fill=(11, 11, 13, 195), outline=(255, 90, 54, 235), width=3)
     draw.text((x0 + pad_x, y0 + pad_y - 2), txt, font=font, fill=(255, 255, 255, 255))
     out_png.parent.mkdir(parents=True, exist_ok=True)
     overlay.save(out_png, format="PNG")
@@ -2145,11 +2536,38 @@ def _overlay_chapter_badge(image_png: Path, badge_text: str, out_png: Path) -> P
     box_h = 68
     x0 = (OUT_W - box_w) // 2
     y0 = 110
-    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=34, fill=(10, 10, 14, 185), outline=(168, 85, 247, 220), width=3)
+    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=34, fill=(11, 11, 13, 190), outline=(255, 90, 54, 225), width=3)
     draw.text((x0 + pad_x, y0 + pad_y - 2), txt, font=font, fill=(255, 255, 255, 255))
     merged = Image.alpha_composite(im, overlay).convert("RGB")
     merged.save(out_png, format="PNG")
     return out_png
+
+
+def _build_even_word_segments(text: str, start_sec: float, duration_sec: float, seg_id: int) -> list[dict[str, Any]]:
+    """Cria segmentos de legenda aproximados sincronizados à duração real de um clipe com fala nativa (Veo 3)."""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    if not cleaned:
+        return []
+    words = [w for w in cleaned.split(" ") if w]
+    if not words:
+        return []
+    pad_start = min(0.12, duration_sec * 0.06)
+    usable = max(0.3, duration_sec - pad_start * 2)
+    step = usable / len(words)
+    word_items = []
+    for i, w in enumerate(words):
+        ws = round(start_sec + pad_start + i * step, 3)
+        we = round(start_sec + pad_start + (i + 1) * step, 3)
+        word_items.append({"word": w, "start": ws, "end": we})
+    return [
+        {
+            "id": seg_id,
+            "start": word_items[0]["start"],
+            "end": word_items[-1]["end"],
+            "text": cleaned,
+            "words": word_items,
+        }
+    ]
 
 
 def render_series_chapter(
@@ -2163,6 +2581,8 @@ def render_series_chapter(
     burn_subtitles: bool = True,
     show_chapter_badge: bool = True,
     force_regenerate_images: bool = False,
+    use_clip_audio: bool = False,
+    transition_mode: str = "xfade",
     on_progress: Callable[[float, str], None] | None = None,
 ) -> dict[str, Any]:
     """Renderiza 1 capítulo completo da série em MP4 1080x1920 30fps e salva na Biblioteca."""
@@ -2203,69 +2623,103 @@ def render_series_chapter(
     first_scene_ref_png: Path | None = None
 
     total_sc = len(scenes)
-    xfade_dur = 0.45 if total_sc > 1 else 0.0
+    eff_transition = "hard_cut" if str(transition_mode or "").strip().lower() == "hard_cut" else "xfade"
+    xfade_dur = 0.0 if eff_transition == "hard_cut" else (0.45 if total_sc > 1 else 0.0)
     visual_style = str(series.get("visual_style") or "cinematic")
     req_eng = (image_engine or "auto").lower()
     ai_cfg = settings.get("ai") or {}
     radar_cfg = settings.get("radar") or {}
     series_seed = int(hashlib.sha256(str(series.get("character_bible") or series_id).encode()).hexdigest()[:7], 16)
+    native_audio_used_any = False
 
     for idx, sc in enumerate(scenes, start=1):
         pct_base = (idx - 1) / max(1, total_sc) * 75.0
-        if on_progress:
-            on_progress(pct_base + 4.0, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: gerando narração Voz IA...")
-
-        # 1. Narração neural + timestamps palavra por palavra
-        sc_mp3 = assets_dir / f"sc_{idx}_voice.mp3"
-        _, sc_segs = synthesize_narration(
-            text=str(sc.get("narration") or ""),
-            out_mp3=sc_mp3,
-            voice=voice,
-            rate=rate,
-        )
-        aud_dur = max(1.5, _probe_audio_duration(sc_mp3, fallback=3.5))
-        scene_dur = round(aud_dur + 0.35, 3)
-        scene_vid_dur = round(scene_dur + (xfade_dur if idx < total_sc else 0.0), 3)
-
-        # Pad silencioso curto (0.35s) no fim da fala para respiração natural entre cenas
-        sc_wav = assets_dir / f"sc_{idx}_voice.wav"
-        subprocess.run(
-            [
-                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(sc_mp3),
-                "-af", f"apad=pad_dur=0.35,atrim=0:{scene_dur:.3f}",
-                "-ar", "48000", "-ac", "2",
-                str(sc_wav),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        scene_audios.append(sc_wav)
-        scene_audio_durs.append(scene_dur)
-
-        for seg in sc_segs:
-            shifted_words = [
-                {
-                    "word": w["word"],
-                    "start": round(float(w["start"]) + cum_offset, 3),
-                    "end": round(float(w["end"]) + cum_offset, 3),
-                }
-                for w in (seg.get("words") or [])
-            ]
-            all_segments.append(
-                {
-                    "id": seg_counter,
-                    "start": round(float(seg["start"]) + cum_offset, 3),
-                    "end": round(float(seg["end"]) + cum_offset, 3),
-                    "text": seg["text"],
-                    "words": shifted_words,
-                }
-            )
-            seg_counter += 1
-
-        # 2. Visual 9:16 ÚNICO da cena (com cache inteligente por motor+prompt e proteção anti-duplicata!)
         custom_vid_name = sc.get("custom_video_file")
         custom_vid_path = (assets_dir / Path(str(custom_vid_name)).name) if custom_vid_name else None
+        has_custom_vid = bool(custom_vid_path and custom_vid_path.exists())
+        keep_native_audio = bool(use_clip_audio and has_custom_vid and _probe_has_audio(custom_vid_path))
+
+        sc_wav = assets_dir / f"sc_{idx}_voice.wav"
+        if keep_native_audio:
+            native_audio_used_any = True
+            if on_progress:
+                on_progress(pct_base + 4.0, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: preservando áudio lip-sync original do clipe Flow/Veo 3...")
+            native_dur = max(1.0, _probe_audio_duration(custom_vid_path, fallback=4.0))
+            if xfade_dur > 0.0 and idx < total_sc and native_dur > (xfade_dur + 1.0):
+                scene_dur = round(native_dur - xfade_dur, 3)
+                scene_vid_dur = round(native_dur, 3)
+            else:
+                scene_dur = round(native_dur, 3)
+                scene_vid_dur = round(native_dur, 3)
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(custom_vid_path),
+                    "-vn",
+                    "-af", f"aresample=48000,apad,atrim=0:{scene_dur:.3f}",
+                    "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+                    str(sc_wav),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            scene_audios.append(sc_wav)
+            scene_audio_durs.append(scene_dur)
+            for seg in _build_even_word_segments(str(sc.get("narration") or ""), cum_offset, scene_dur, seg_counter):
+                all_segments.append(seg)
+                seg_counter += 1
+        else:
+            if on_progress:
+                on_progress(pct_base + 4.0, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: gerando narração Voz IA...")
+
+            # 1. Narração neural + timestamps palavra por palavra
+            sc_mp3 = assets_dir / f"sc_{idx}_voice.mp3"
+            _, sc_segs = synthesize_narration(
+                text=str(sc.get("narration") or ""),
+                out_mp3=sc_mp3,
+                voice=voice,
+                rate=rate,
+            )
+            aud_dur = max(1.5, _probe_audio_duration(sc_mp3, fallback=3.5))
+            scene_dur = round(aud_dur + 0.35, 3)
+            scene_vid_dur = round(scene_dur + (xfade_dur if idx < total_sc else 0.0), 3)
+
+            # Pad silencioso curto (0.35s) no fim da fala para respiração natural entre cenas
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(sc_mp3),
+                    "-af", f"apad=pad_dur=0.35,atrim=0:{scene_dur:.3f}",
+                    "-ar", "48000", "-ac", "2",
+                    str(sc_wav),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            scene_audios.append(sc_wav)
+            scene_audio_durs.append(scene_dur)
+
+            for seg in sc_segs:
+                shifted_words = [
+                    {
+                        "word": w["word"],
+                        "start": round(float(w["start"]) + cum_offset, 3),
+                        "end": round(float(w["end"]) + cum_offset, 3),
+                    }
+                    for w in (seg.get("words") or [])
+                ]
+                all_segments.append(
+                    {
+                        "id": seg_counter,
+                        "start": round(float(seg["start"]) + cum_offset, 3),
+                        "end": round(float(seg["end"]) + cum_offset, 3),
+                        "text": seg["text"],
+                        "words": shifted_words,
+                    }
+                )
+                seg_counter += 1
+
+        # 2. Visual 9:16 ÚNICO da cena (com cache inteligente por motor+prompt e proteção anti-duplicata!)
         sc_mp4 = assets_dir / f"sc_{idx}.mp4"
         raw_png = assets_dir / f"sc_{idx}_raw.png"
         meta_path = assets_dir / f"sc_{idx}_meta.json"
@@ -2355,12 +2809,21 @@ def render_series_chapter(
                     )
 
         if video_clip_src is not None:
-            _fit_uploaded_video_scene(video_clip_src, scene_vid_dur, sc_mp4, ffmpeg, visual_style=visual_style)
+            _fit_uploaded_video_scene(
+                video_clip_src,
+                scene_vid_dur,
+                sc_mp4,
+                ffmpeg,
+                visual_style=visual_style,
+                loop_to_fit=not keep_native_audio,
+            )
             # Gera thumbnail PNG da cena de vídeo para o preview na interface
             subprocess.run(
                 [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", "0.4", "-i", str(sc_mp4), "-frames:v", "1", str(raw_png)],
                 capture_output=True,
             )
+            if keep_native_audio and eng_used == "flow_upload":
+                eng_used = "flow_lipsync"
             used_engines.add(eng_used)
             sc["visual_engine"] = eng_used
             sc["has_preview"] = raw_png.exists()
@@ -2533,16 +2996,22 @@ def render_series_chapter(
         scene_videos.append(sc_mp4)
         cum_offset += scene_dur
 
-    # 4. Une todas as cenas com transições cinematográficas (xfade) + áudio sincronizado -> base.mp4
+    # 4. Une todas as cenas (cortes secos estilo Vlog/Veo 3 OU xfade suave) + áudio sincronizado -> base.mp4
     if on_progress:
-        on_progress(80.0, f"Cap. {chapter_number}: aplicando transições entre {total_sc} cenas, trilha e legendas...")
+        on_progress(
+            80.0,
+            f"Cap. {chapter_number}: unindo {total_sc} cenas ({'cortes secos' if eff_transition == 'hard_cut' else 'transições suaves'}), trilha e legendas...",
+        )
 
     a_list = assets_dir / "a_concat.txt"
     a_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_audios), encoding="utf-8")
 
     concat_v = assets_dir / "concat_v.mp4"
     concat_a = assets_dir / "concat_a.wav"
-    _join_scenes_with_xfade(scene_videos, scene_audio_durs, xfade_dur, concat_v, ffmpeg)
+    if eff_transition == "hard_cut" or xfade_dur <= 0.0:
+        _join_scenes_hard_cut(scene_videos, concat_v, ffmpeg)
+    else:
+        _join_scenes_with_xfade(scene_videos, scene_audio_durs, xfade_dur, concat_v, ffmpeg)
     subprocess.run(
         [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(a_list), "-c:a", "pcm_s16le", str(concat_a)],
         check=True,
@@ -2568,6 +3037,9 @@ def render_series_chapter(
 
     if bg_path is not None:
         m_vol = max(0.05, min(1.0, float(bg_music_volume or 0.22)))
+        if native_audio_used_any:
+            m_vol = min(m_vol, 0.16)
+        narr_gain = 1.05 if native_audio_used_any else 1.15
         fade_out_st = max(0.2, cum_offset - 1.2)
         mix_cmd = [
             ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
@@ -2575,7 +3047,7 @@ def render_series_chapter(
             "-i", str(concat_a),
             "-stream_loop", "-1", "-i", str(bg_path),
             "-filter_complex",
-            f"[1:a]volume=1.15[v_narr];[2:a]atrim=0:{cum_offset:.3f},volume={m_vol:.2f},afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=1.1[v_bgm];[v_narr][v_bgm]amix=inputs=2:duration=first:normalize=0[aout]",
+            f"[1:a]volume={narr_gain:.2f}[v_narr];[2:a]atrim=0:{cum_offset:.3f},volume={m_vol:.2f},afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=1.1[v_bgm];[v_narr][v_bgm]amix=inputs=2:duration=first:normalize=0[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-map_metadata", "-1", "-map_chapters", "-1",
@@ -2737,6 +3209,8 @@ class SeriesRenderManager:
         burn_subtitles: bool = True,
         show_chapter_badge: bool = True,
         force_regenerate_images: bool = False,
+        use_clip_audio: bool = False,
+        transition_mode: str = "xfade",
     ) -> dict[str, Any]:
         with self._lock:
             if self._state["running"]:
@@ -2778,6 +3252,8 @@ class SeriesRenderManager:
                         burn_subtitles=burn_subtitles,
                         show_chapter_badge=show_chapter_badge,
                         force_regenerate_images=force_regenerate_images,
+                        use_clip_audio=use_clip_audio,
+                        transition_mode=transition_mode,
                         on_progress=on_ch_prog,
                     )
                     rendered_ids.append(rec["id"])

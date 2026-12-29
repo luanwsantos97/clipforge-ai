@@ -44,6 +44,7 @@ const FALLBACK_PRESETS = {
   ],
   visual_styles: [
     { id: 'cinematic', label: 'Cinematográfico Realista' },
+    { id: 'retro_vlog_golden', label: 'Vlog Retrô Realista BR (Golden Hour · Estilo Veo 3)' },
     { id: 'vintage_50s_70s', label: 'Vintage Clássico 35mm (Anos 50, 60 & 70)' },
     { id: 'kodak_80s', label: 'Álbum de Fotos Kodak (Anos 80)' },
     { id: 'vhs_90s', label: 'VHS / TV de Tubo (Anos 80 & 90)' },
@@ -119,6 +120,7 @@ export default function AIVideoCreatorPage({
   const [targetDuration, setTargetDuration] = useState(45)
   const [language, setLanguage] = useState(activeProfile?.language || 'pt')
   const [visualStyle, setVisualStyle] = useState('cinematic')
+  const [scriptFormat, setScriptFormat] = useState('standard') // 'standard' | 'antes_hoje_host'
   const [ctaMode, setCtaMode] = useState('follow_next')
   const [extraInstructions, setExtraInstructions] = useState('')
   const [suggestedIdeas, setSuggestedIdeas] = useState([])
@@ -143,7 +145,25 @@ export default function AIVideoCreatorPage({
   const [burnSubtitles, setBurnSubtitles] = useState(true)
   const [showBadge, setShowBadge] = useState(true)
   const [forceRegenImages, setForceRegenImages] = useState(false)
+  const [useClipAudio, setUseClipAudio] = useState(false)
+  const [transitionMode, setTransitionMode] = useState('xfade') // 'xfade' | 'hard_cut'
   const [renderStatus, setRenderStatus] = useState(null)
+
+  const syncRenderDefaultsForSeries = (ser) => {
+    if (!ser) return
+    const isVlog = ser.script_format === 'antes_hoje_host' || ser.visual_style === 'retro_vlog_golden'
+    const hasUploadedVideos = (ser.chapters || []).some((c) =>
+      (c.scenes || []).some((s) => Boolean(s.custom_video_file))
+    )
+    if (isVlog) {
+      setUseClipAudio(true)
+      setTransitionMode('hard_cut')
+      setBurnSubtitles(false)
+      setShowBadge(false)
+    } else if (hasUploadedVideos) {
+      setTransitionMode('xfade')
+    }
+  }
 
   const loadInitial = async () => {
     try {
@@ -206,13 +226,50 @@ export default function AIVideoCreatorPage({
   }, [renderStatus?.running])
 
   const applyReadyPrompt = (tpl) => {
+    const isVlog = tpl.script_format === 'antes_hoje_host' || tpl.visual_style === 'retro_vlog_golden'
     setGenre(tpl.genre)
     setPremise(tpl.premise)
-    setNumChapters(tpl.chapters || 3)
+    setNumChapters(tpl.chapters || (isVlog ? 1 : 3))
     setVisualStyle(tpl.visual_style || 'cinematic')
-    setCtaMode(tpl.cta_mode || 'follow_next')
+    setScriptFormat(isVlog ? 'antes_hoje_host' : 'standard')
+    setCtaMode(tpl.cta_mode || (isVlog ? 'none' : 'follow_next'))
+    if (isVlog) {
+      setTargetDuration(tpl.target_duration || 55)
+      setUseClipAudio(true)
+      setTransitionMode('hard_cut')
+      setBurnSubtitles(false)
+      setShowBadge(false)
+      notify(`🎬 Modo Vlog Antes × Hoje carregado: "${tpl.title}"! Clique em Só Gerar Roteiro (para Google Flow / Veo 3) ou Piloto Automático.`)
+      return
+    }
     if (tpl.genre === 'humor_cartoon') setTargetDuration(25)
     notify(`Prompt "${tpl.title}" carregado! Clique em Gerar ou Piloto Automático.`)
+  }
+
+  const activateRetroAntesHojeMode = () => {
+    const featured = (presets.ready_prompts || []).find(
+      (p) => p.id === 'retro_antes_hoje_tecnologia' || p.script_format === 'antes_hoje_host'
+    )
+    setGenre('nostalgia_retro')
+    setRetroCategory('antes_hoje')
+    setRetroDecade('all')
+    setScriptFormat('antes_hoje_host')
+    setVisualStyle('retro_vlog_golden')
+    setNumChapters(1)
+    setTargetDuration(55)
+    setCtaMode('none')
+    setUseClipAudio(true)
+    setTransitionMode('hard_cut')
+    setBurnSubtitles(false)
+    setShowBadge(false)
+    if (featured?.premise) {
+      setPremise(featured.premise)
+    } else {
+      setPremise(
+        'Vídeo viral estilo Vlog Nostálgico Antes × Hoje com jovem apresentador brasileiro em cena sob luz dourada: orelhão × iPhone, 4shared × Spotify, locadora × Netflix, calçada × celular, álbum de fotos × galeria e ruas cheias × ruas vazias.'
+      )
+    }
+    notify('🎬 Modo Viral "Antes × Hoje (Apresentador em Cena · Veo 3)" ativado! Clique em "Só Gerar Roteiro" para gerar os 13 prompts Lip-Sync.')
   }
 
   const handleRollRandomRetro = async ({ useAi = false, autoCreateScript = false, autoRenderAll = false } = {}) => {
@@ -229,13 +286,18 @@ export default function AIVideoCreatorPage({
         notify('Não foi possível sortear um tema retrô agora.', 'error')
         return
       }
+      const isVlog = picked.script_format === 'antes_hoje_host' || picked.visual_style === 'retro_vlog_golden'
       setGenre('nostalgia_retro')
       setPremise(picked.premise)
-      const chCount = picked.chapters || numChapters || 3
+      const chCount = picked.chapters || (isVlog ? 1 : numChapters || 3)
       const visStyle = picked.visual_style || 'vhs_90s'
-      const cta = picked.cta_mode || 'comment_debate'
+      const cta = picked.cta_mode || (isVlog ? 'none' : 'comment_debate')
+      const dur = picked.target_duration || (isVlog ? 55 : targetDuration)
+      const fmt = isVlog ? 'antes_hoje_host' : 'standard'
       setNumChapters(chCount)
       setVisualStyle(visStyle)
+      setScriptFormat(fmt)
+      setTargetDuration(dur)
       setCtaMode(cta)
       if (picked.id) {
         setRecentRetroIds((prev) => [...prev.slice(-24), picked.id])
@@ -255,14 +317,16 @@ export default function AIVideoCreatorPage({
           premise: picked.premise,
           genre: 'nostalgia_retro',
           num_chapters: Number(chCount),
-          target_duration: Number(targetDuration),
+          target_duration: Number(dur),
           language,
           visual_style: visStyle,
           cta_mode: cta,
           extra_instructions: extraInstructions,
+          script_format: fmt,
         })
         const created = sRes.series
         setActiveSeries(created)
+        syncRenderDefaultsForSeries(created)
         setSeriesList((prev) => [created, ...prev.filter((x) => x.id !== created.id)])
         setExpandedCh(1)
         if (autoRenderAll && created?.chapters?.length) {
@@ -274,9 +338,11 @@ export default function AIVideoCreatorPage({
             image_engine: imageEngine,
             bg_music_filename: bgMusic || null,
             bg_music_volume: Number(bgMusicVol),
-            burn_subtitles: burnSubtitles,
-            show_chapter_badge: showBadge,
+            burn_subtitles: isVlog ? false : burnSubtitles,
+            show_chapter_badge: isVlog ? false : showBadge,
             force_regenerate_images: false,
+            use_clip_audio: isVlog ? true : useClipAudio,
+            transition_mode: isVlog ? 'hard_cut' : transitionMode,
           })
           setRenderStatus(rRes.status)
         } else {
@@ -315,6 +381,10 @@ export default function AIVideoCreatorPage({
       notify('Escolha um Prompt Pré-Pronto acima ou digite a ideia da sua história.', 'error')
       return
     }
+    const effFormat =
+      scriptFormat === 'antes_hoje_host' || (genre === 'nostalgia_retro' && visualStyle === 'retro_vlog_golden')
+        ? 'antes_hoje_host'
+        : 'standard'
     setGeneratingScript(true)
     try {
       const res = await api.generateAiSeriesScript({
@@ -326,13 +396,16 @@ export default function AIVideoCreatorPage({
         visual_style: visualStyle,
         cta_mode: ctaMode,
         extra_instructions: extraInstructions,
+        script_format: effFormat,
       })
       const created = res.series
       setActiveSeries(created)
+      syncRenderDefaultsForSeries(created)
       setSeriesList((prev) => [created, ...prev.filter((x) => x.id !== created.id)])
       setExpandedCh(1)
 
       if (autoRenderAll && created?.chapters?.length) {
+        const isVlog = created.script_format === 'antes_hoje_host'
         notify(`Roteiro criado (${created.chapters.length} cap.)! Iniciando renderização automática 9:16...`)
         const rRes = await api.renderAiSeries(created.id, {
           chapter_numbers: created.chapters.map((c) => c.chapter_number),
@@ -341,13 +414,20 @@ export default function AIVideoCreatorPage({
           image_engine: imageEngine,
           bg_music_filename: bgMusic || null,
           bg_music_volume: Number(bgMusicVol),
-          burn_subtitles: burnSubtitles,
-          show_chapter_badge: showBadge,
+          burn_subtitles: isVlog ? false : burnSubtitles,
+          show_chapter_badge: isVlog ? false : showBadge,
           force_regenerate_images: false,
+          use_clip_audio: isVlog ? true : useClipAudio,
+          transition_mode: isVlog ? 'hard_cut' : transitionMode,
         })
         setRenderStatus(rRes.status)
       } else {
-        notify(`Roteiro criado com ${created.chapters?.length || 0} capítulo(s)! Revise ou clique em Renderizar.`)
+        const scCnt = created?.chapters?.[0]?.scenes?.length || 0
+        notify(
+          created?.script_format === 'antes_hoje_host'
+            ? `🎬 Roteiro Antes × Hoje criado (${scCnt} cenas × ~4s + Prompt Foto-Âncora + Prompts Veo 3 Lip-Sync)!`
+            : `Roteiro criado com ${created.chapters?.length || 0} capítulo(s)! Revise ou clique em Renderizar.`
+        )
       }
     } catch (err) {
       if (/Method Not Allowed|Not Found/i.test(err.message)) {
@@ -368,6 +448,8 @@ export default function AIVideoCreatorPage({
       const res = await api.updateAiSeries(activeSeries.id, {
         series_title: activeSeries.series_title,
         character_bible: activeSeries.character_bible,
+        host_anchor_prompt: activeSeries.host_anchor_prompt,
+        script_format: activeSeries.script_format,
         chapters: activeSeries.chapters,
         visual_style: activeSeries.visual_style,
       })
@@ -399,6 +481,8 @@ export default function AIVideoCreatorPage({
       await api.updateAiSeries(activeSeries.id, {
         series_title: activeSeries.series_title,
         character_bible: activeSeries.character_bible,
+        host_anchor_prompt: activeSeries.host_anchor_prompt,
+        script_format: activeSeries.script_format,
         chapters: activeSeries.chapters,
       })
       const res = await api.renderAiSeries(activeSeries.id, {
@@ -411,6 +495,8 @@ export default function AIVideoCreatorPage({
         burn_subtitles: burnSubtitles,
         show_chapter_badge: showBadge,
         force_regenerate_images: forceRegenImages,
+        use_clip_audio: useClipAudio,
+        transition_mode: transitionMode,
       })
       setRenderStatus(res.status)
       notify(`Renderização iniciada (${chapterNumbers.length} capítulo(s))!`)
@@ -427,6 +513,10 @@ export default function AIVideoCreatorPage({
       const res = await api.uploadAiSeriesSceneMedia(activeSeries.id, chNum, scNum, file)
       setActiveSeries(res.series)
       setSeriesList((prev) => prev.map((x) => (x.id === res.series.id ? res.series : x)))
+      if (/\.(mp4|mov|webm|mkv)$/i.test(file.name || '') && res.series?.script_format === 'antes_hoje_host') {
+        setUseClipAudio(true)
+        setTransitionMode('hard_cut')
+      }
       notify(`Mídia da Cena ${scNum} (Parte ${chNum}) carregada!`)
     } catch (err) {
       notify(err.message, 'error')
@@ -447,6 +537,10 @@ export default function AIVideoCreatorPage({
       setActiveSeries(res.series)
       setSeriesList((prev) => prev.map((x) => (x.id === res.series.id ? res.series : x)))
       setImageEngine('flow_local')
+      if (sorted.some((f) => /\.(mp4|mov|webm|mkv)$/i.test(f.name || '')) && res.series?.script_format === 'antes_hoje_host') {
+        setUseClipAudio(true)
+        setTransitionMode('hard_cut')
+      }
       notify(`${res.imported} cena(s) da Parte ${chNum} importadas em lote! Agora clique em Renderizar Parte ${chNum}.`)
     } catch (err) {
       notify(err.message, 'error')
@@ -464,6 +558,10 @@ export default function AIVideoCreatorPage({
       setActiveSeries(res.series)
       setSeriesList((prev) => prev.map((x) => (x.id === res.series.id ? res.series : x)))
       setImageEngine('flow_local')
+      if (kind === 'video' && res.series?.script_format === 'antes_hoje_host') {
+        setUseClipAudio(true)
+        setTransitionMode('hard_cut')
+      }
       notify(
         `${res.imported} arquivo(s) puxados da pasta Downloads para a Parte ${chNum}! (${(res.files || []).slice(0, 3).join(', ')})`
       )
@@ -492,6 +590,10 @@ export default function AIVideoCreatorPage({
           setActiveSeries(res.series)
           setSeriesList((prev) => prev.map((x) => (x.id === res.series.id ? res.series : x)))
           setImageEngine('flow_local')
+          if (res.kind === 'video' && res.series?.script_format === 'antes_hoje_host') {
+            setUseClipAudio(true)
+            setTransitionMode('hard_cut')
+          }
           setSceneWatcher(null)
           notify(
             `🎉 Cena ${res.scene_number} capturada automaticamente do ${sceneWatcher.providerLabel} (${res.filename})!`
@@ -508,13 +610,51 @@ export default function AIVideoCreatorPage({
     }
   }, [sceneWatcher])
 
+  const buildVeoFlowPromptForScene = (sc) => {
+    if (!activeSeries) return ''
+    if (sc?.veo_flow_prompt && sc.veo_flow_prompt.trim()) {
+      return sc.veo_flow_prompt.trim()
+    }
+    const bible = (activeSeries.character_bible || '').trim()
+    const narr = (sc?.narration || '').trim().replace(/"/g, "'")
+    if (activeSeries.script_format === 'antes_hoje_host' || activeSeries.visual_style === 'retro_vlog_golden') {
+      const speech =
+        sc?.shot_role === 'broll'
+          ? `Off-screen warm nostalgic young Brazilian male voiceover speaking naturally in authentic Brazilian Portuguese: "${narr}".`
+          : `The presenter looks directly into the camera and speaks warmly in authentic Brazilian Portuguese (natural lip-sync, conversational nostalgic tone): "${narr}".`
+      return `Vertical 9:16 hyper-realistic live-action video in Brazil (4-second shot). Keep the EXACT same presenter from the reference image (${bible}). ${sc.image_prompt}. ${speech} Warm late-afternoon golden-hour lighting, subtle ambient sound, strictly no on-screen subtitles, no text, no watermark.`
+    }
+    return `${sc.image_prompt}. Consistent character & setting: ${bible}. Vertical 9:16 cinematic shot, high detail, strictly no text, no watermark.`
+  }
+
+  const copyHostAnchorPrompt = async (openTool = null) => {
+    if (!activeSeries?.host_anchor_prompt) return
+    try {
+      await navigator.clipboard.writeText(activeSeries.host_anchor_prompt)
+    } catch {
+      // ignora erro de clipboard
+    }
+    if (openTool === 'gemini') {
+      window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer')
+      notify('Prompt da Foto-Âncora copiado e Gemini aberto! Gere a foto do apresentador e anexe no Google Flow → Ingredients.')
+    } else if (openTool === 'flow') {
+      window.open('https://labs.google/fx/tools/flow', '_blank', 'noopener,noreferrer')
+      notify('Prompt da Foto-Âncora copiado e Google Flow aberto! Gere/suba a foto do apresentador em Ingredients (Elementos).')
+    } else {
+      notify('Prompt da Foto-Âncora do apresentador copiado! Use para fixar o rosto no Google Flow → Ingredients.')
+    }
+  }
+
   const launchSceneWebAi = async (ch, sc, provider) => {
     if (!activeSeries) return
     const bible = (activeSeries.character_bible || '').trim()
-    const basePrompt = `${sc.image_prompt}. Consistent character & setting: ${bible}. Vertical 9:16 cinematic shot, high detail, strictly no text, no watermark.`
+    const isVideoTool = ['flow', 'dreamina', 'pixverse', 'kling'].includes(provider)
+    const isVlog = activeSeries.script_format === 'antes_hoje_host' || Boolean(sc.veo_flow_prompt)
+    const stillPrompt = `${sc.image_prompt}. Consistent character & setting: ${bible}. Vertical 9:16 cinematic shot, high detail, strictly no text, no watermark.`
+    const basePrompt = isVideoTool && isVlog ? buildVeoFlowPromptForScene(sc) : stillPrompt
     const chatPrompt =
       provider === 'chatgpt'
-        ? `Gere uma imagem vertical 9:16 cinematográfica (sem texto e sem marca d'água): ${basePrompt}`
+        ? `Gere uma imagem vertical 9:16 cinematográfica (sem texto e sem marca d'água): ${stillPrompt}`
         : basePrompt
 
     try {
@@ -551,34 +691,59 @@ export default function AIVideoCreatorPage({
     notify(
       provider === 'chatgpt'
         ? `ChatGPT aberto com o prompt da Cena ${sc.scene_number}! Clique em Baixar na imagem e eu anexo na Cena ${sc.scene_number} automaticamente.`
+        : provider === 'flow' && isVlog
+        ? `🎬 Prompt Veo 3 com fala PT-BR Lip-Sync da Cena ${sc.scene_number} copiado! Cole no Google Flow (com a Foto-Âncora em Ingredients) e baixe o MP4 — capturo automaticamente!`
         : `Prompt da Cena ${sc.scene_number} copiado e ${cfg.label} aberto! Cole (Ctrl+V) e baixe o clipe/foto — capturo automaticamente!`
     )
   }
 
   const copySingleScenePrompt = (ch, sc) => {
     if (!activeSeries) return
-    const bible = (activeSeries.character_bible || '').trim()
-    const txt = `${sc.image_prompt}. Consistent character & style: ${bible}. Vertical 9:16 cinematic shot, high detail, no text, no watermark.`
+    const txt = buildVeoFlowPromptForScene(sc)
     navigator.clipboard.writeText(txt)
-    notify(`Prompt da Cena ${sc.scene_number} (Parte ${ch.chapter_number}) copiado! Cole no Google Flow ou Gemini PRO.`)
+    notify(
+      activeSeries.script_format === 'antes_hoje_host'
+        ? `Prompt Veo 3 (Lip-Sync PT-BR) da Cena ${sc.scene_number} copiado! Cole direto no Google Flow.`
+        : `Prompt da Cena ${sc.scene_number} (Parte ${ch.chapter_number}) copiado! Cole no Google Flow ou Gemini PRO.`
+    )
   }
 
   const copyFlowPromptsForChapter = (ch) => {
     if (!activeSeries) return
     const bible = activeSeries.character_bible || ''
-    const lines = [
+    const isVlog = activeSeries.script_format === 'antes_hoje_host'
+    const headerLines = [
       `=== SÉRIE: ${activeSeries.series_title} — PARTE ${ch.chapter_number}: ${ch.title} ===`,
-      `PERSONAGENS FIXOS (manter em todas as cenas): ${bible}`,
-      '',
-      ...(ch.scenes || []).map(
-        (sc) =>
-          `[CENA ${sc.scene_number} · Câmera: ${sc.motion || 'zoom_in'} · 9:16 Vertical]\n` +
-          `PROMPT GOOGLE FLOW / VEO: ${bible}. ${sc.image_prompt}. Vertical 9:16 cinematic shot, consistent character face and outfit, no text, no watermark.\n` +
-          `NARRAÇÃO DA CENA: "${sc.narration}"\n`
-      ),
+      `PERSONAGEM FIXO: ${bible}`,
     ]
-    navigator.clipboard.writeText(lines.join('\n'))
-    notify(`Prompts consistentes da Parte ${ch.chapter_number} copiados para colar no Google Flow!`)
+    if (activeSeries.host_anchor_prompt) {
+      headerLines.push(
+        '',
+        '=== PASSO 0 · FOTO-ÂNCORA DO APRESENTADOR (gere 1 foto e anexe no Google Flow → Ingredients/Elementos) ===',
+        activeSeries.host_anchor_prompt,
+        ''
+      )
+    } else {
+      headerLines.push('')
+    }
+    const sceneLines = (ch.scenes || []).map((sc) => {
+      const eraTag = sc.era ? ` · ${sc.era.toUpperCase()}` : ''
+      const roleTag = sc.shot_role ? ` · ${sc.shot_role === 'host' ? 'Apresentador Lip-Sync' : 'B-Roll / Off'}` : ''
+      const promptTxt = isVlog
+        ? buildVeoFlowPromptForScene(sc)
+        : `${bible}. ${sc.image_prompt}. Vertical 9:16 cinematic shot, consistent character face and outfit, no text, no watermark.`
+      return (
+        `[CENA ${sc.scene_number}${eraTag}${roleTag} · 9:16 Vertical]\n` +
+        `PROMPT GOOGLE FLOW / VEO 3:\n${promptTxt}\n` +
+        `FALA PT-BR: "${sc.narration}"\n`
+      )
+    })
+    navigator.clipboard.writeText([...headerLines, ...sceneLines].join('\n'))
+    notify(
+      isVlog
+        ? `🎬 Todos os ${ch.scenes?.length || 0} prompts Veo 3 Lip-Sync + Foto-Âncora copiados! Cole no Google Flow.`
+        : `Prompts consistentes da Parte ${ch.chapter_number} copiados para colar no Google Flow!`
+    )
   }
 
   const updateChapterField = (chIdx, field, val) => {
@@ -594,7 +759,18 @@ export default function AIVideoCreatorPage({
       if (!prev) return prev
       const nextChs = prev.chapters.map((c, i) => {
         if (i !== chIdx) return c
-        const nextScs = c.scenes.map((s, j) => (j === scIdx ? { ...s, [field]: val } : s))
+        const nextScs = c.scenes.map((s, j) => {
+          if (j !== scIdx) return s
+          const updated = { ...s, [field]: val }
+          if (field === 'narration' && s.veo_flow_prompt && s.narration) {
+            const oldQ = `"${String(s.narration).trim().replace(/"/g, "'")}"`
+            const newQ = `"${String(val || '').trim().replace(/"/g, "'")}"`
+            if (s.veo_flow_prompt.includes(oldQ)) {
+              updated.veo_flow_prompt = s.veo_flow_prompt.replace(oldQ, newQ)
+            }
+          }
+          return updated
+        })
         return { ...c, scenes: nextScs }
       })
       return { ...prev, chapters: nextChs }
@@ -604,6 +780,7 @@ export default function AIVideoCreatorPage({
   const currentGenreObj = (presets.genres || []).find((g) => g.id === genre)
   const retroCategories = presets.retro_categories || [
     { id: 'all', label: 'Tudo Retrô & Vintage' },
+    { id: 'antes_hoje', label: 'Antes × Hoje (Apresentador em Cena · Viral)' },
     { id: 'costumes', label: 'Costumes & Vida em Casa' },
     { id: 'tecnologias', label: 'Tecnologias & Aparelhos' },
     { id: 'habitos', label: 'Hábitos, Escola & Rua' },
@@ -755,8 +932,12 @@ export default function AIVideoCreatorPage({
                       setGenre(g.id)
                       setSuggestedIdeas([])
                       if (g.id === 'nostalgia_retro') {
-                        setVisualStyle('vhs_90s')
-                        setCtaMode('comment_debate')
+                        if (scriptFormat !== 'antes_hoje_host') {
+                          setVisualStyle('vhs_90s')
+                          setCtaMode('comment_debate')
+                        }
+                      } else {
+                        setScriptFormat('standard')
                       }
                     }}
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
@@ -785,6 +966,29 @@ export default function AIVideoCreatorPage({
                   Costumes · Roupas · Músicas · Aparelhos
                 </span>
               </div>
+
+              {/* Atalho 1-Clique: Formato Viral Vlog Antes × Hoje (Apresentador em Cena · Veo 3 / Flow) */}
+              <button
+                type="button"
+                onClick={activateRetroAntesHojeMode}
+                className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                  scriptFormat === 'antes_hoje_host'
+                    ? 'bg-[#FF5A36]/20 border-[#FF5A36] text-white shadow-sm'
+                    : 'bg-zinc-950/85 hover:bg-zinc-900 border-amber-500/40 text-amber-100'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold flex items-center gap-1.5">
+                    🎬 Formato Viral: Antes × Hoje (Apresentador em Cena · Estilo Veo 3)
+                  </div>
+                  <div className="text-[10px] text-zinc-300 mt-0.5 leading-snug">
+                    Gera <strong>13 cenas rápidas de 4s</strong> + <strong>Foto-Âncora</strong> (Google Flow Ingredients) + <strong>prompts com fala PT-BR Lip-Sync</strong> e cortes secos!
+                  </div>
+                </div>
+                <span className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-lg bg-[#FF5A36] text-white">
+                  {scriptFormat === 'antes_hoje_host' ? 'Ativo ✓' : 'Ativar'}
+                </span>
+              </button>
 
               {/* Filtros de Tema & Década */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -885,13 +1089,18 @@ export default function AIVideoCreatorPage({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-zinc-100">{tpl.title}</span>
                         <div className="flex items-center gap-1 shrink-0">
+                          {tpl.script_format === 'antes_hoje_host' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FF5A36]/20 border border-[#FF5A36]/40 text-[#FF9B82] font-bold">
+                              Veo 3 · 13 cenas
+                            </span>
+                          )}
                           {decadeTag && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-semibold">
                               {decadeTag}
                             </span>
                           )}
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300">
-                            {tpl.chapters} partes
+                            {tpl.chapters === 1 ? '1 vídeo' : `${tpl.chapters} partes`}
                           </span>
                         </div>
                       </div>
@@ -978,8 +1187,9 @@ export default function AIVideoCreatorPage({
                   <option value={20}>~20s (3 cenas · Meme Rápido)</option>
                   <option value={25}>~25s (3 cenas · Humor Curto)</option>
                   <option value={30}>~30s (4 cenas)</option>
-                  <option value={45}>~45s (5 cenas)</option>
-                  <option value={60}>~60s (6 cenas)</option>
+                  <option value={45}>~45s (5 cenas · ou 11 no Vlog)</option>
+                  <option value={55}>~55s (13 cenas × 4s · Vlog Antes × Hoje)</option>
+                  <option value={60}>~60s (6 cenas · ou 13 no Vlog)</option>
                 </select>
               </div>
             </div>
@@ -1067,6 +1277,7 @@ export default function AIVideoCreatorPage({
                       key={s.id}
                       onClick={() => {
                         setActiveSeries(s)
+                        syncRenderDefaultsForSeries(s)
                         setExpandedCh(1)
                       }}
                       className={`p-3 rounded-xl border flex items-center justify-between gap-2 cursor-pointer ${
@@ -1154,6 +1365,52 @@ export default function AIVideoCreatorPage({
                     className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300"
                   />
                 </div>
+
+                {/* Passo 0 · Foto-Âncora do Apresentador (Fixar rosto no Google Flow → Ingredients) */}
+                {(activeSeries.host_anchor_prompt || activeSeries.script_format === 'antes_hoje_host') && (
+                  <div className="rounded-xl bg-[#FF5A36]/10 border border-[#FF5A36]/40 p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-[#F4F1EA] flex items-center gap-1.5">
+                        🎯 Passo 0 · Foto-Âncora do Apresentador (Mesmo rosto em todas as cenas no Google Flow)
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => copyHostAnchorPrompt()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          Copiar Prompt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyHostAnchorPrompt('gemini')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-100 text-[11px] font-semibold cursor-pointer"
+                        >
+                          🍌 Gerar no Gemini
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyHostAnchorPrompt('flow')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FF5A36] hover:bg-[#e84c2a] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          🎬 Abrir Google Flow
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-zinc-300 leading-relaxed">
+                      Gere <strong>1 única foto</strong> do apresentador com este prompt e anexe-a em <strong>Ingredients / Elementos</strong> no Google Flow. Depois clique em <strong>🎬 Flow</strong> em cada cena abaixo — cada prompt já leva a fala em PT-BR com <strong>Lip-Sync nativo do Veo 3</strong>!
+                    </p>
+                    <textarea
+                      rows={2}
+                      value={activeSeries.host_anchor_prompt || ''}
+                      onChange={(e) =>
+                        setActiveSeries({ ...activeSeries, host_anchor_prompt: e.target.value })
+                      }
+                      className="w-full bg-zinc-950/90 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 font-mono"
+                    />
+                  </div>
+                )}
 
                 {/* Controles de Voz, Motor de Imagens/Vídeos e Música */}
                 <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-4 space-y-3">
@@ -1270,13 +1527,25 @@ export default function AIVideoCreatorPage({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300 pt-1">
+                  <div className="flex flex-wrap items-center gap-3.5 text-xs text-zinc-300 pt-1">
+                    <label
+                      className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-200"
+                      title="Quando você sobe clipes MP4 gerados no Google Flow / Veo 3, preserva a voz humana + lip-sync original do vídeo em vez de substituir por Voz IA!"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={useClipAudio}
+                        onChange={(e) => setUseClipAudio(e.target.checked)}
+                        className="accent-[#FF5A36]"
+                      />
+                      Voz original dos clipes Flow/Veo 3 (Lip-Sync)
+                    </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={burnSubtitles}
                         onChange={(e) => setBurnSubtitles(e.target.checked)}
-                        className="accent-violet-500"
+                        className="accent-[#FF5A36]"
                       />
                       Legendas sincronizadas
                     </label>
@@ -1285,29 +1554,40 @@ export default function AIVideoCreatorPage({
                         type="checkbox"
                         checked={showBadge}
                         onChange={(e) => setShowBadge(e.target.checked)}
-                        className="accent-violet-500"
+                        className="accent-[#FF5A36]"
                       />
-                      Selo “PARTE X” no topo
+                      Selo “PARTE X”
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={forceRegenImages}
                         onChange={(e) => setForceRegenImages(e.target.checked)}
-                        className="accent-violet-500"
+                        className="accent-[#FF5A36]"
                       />
                       Recriar imagens
                     </label>
-                    <select
-                      value={rate}
-                      onChange={(e) => setRate(e.target.value)}
-                      className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] ml-auto"
-                    >
-                      <option value="+0%">Voz Normal</option>
-                      <option value="+5%">Voz +5% (Ideal Reels)</option>
-                      <option value="+10%">Voz +10% (Ágil)</option>
-                      <option value="+15%">Voz +15% (Rápida)</option>
-                    </select>
+                    <div className="flex items-center gap-2 ml-auto">
+                      <select
+                        value={transitionMode}
+                        onChange={(e) => setTransitionMode(e.target.value)}
+                        title="Cortes Secos mantém o ritmo exato de vlog Veo 3 sem borrar o rosto entre cenas"
+                        className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-200"
+                      >
+                        <option value="hard_cut">✂️ Cortes Secos (Vlog / Veo 3)</option>
+                        <option value="xfade">🎞️ Transições Suaves (Novela)</option>
+                      </select>
+                      <select
+                        value={rate}
+                        onChange={(e) => setRate(e.target.value)}
+                        className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-[11px]"
+                      >
+                        <option value="+0%">Voz Normal</option>
+                        <option value="+5%">Voz +5% (Ideal Reels)</option>
+                        <option value="+10%">Voz +10% (Ágil)</option>
+                        <option value="+15%">Voz +15% (Rápida)</option>
+                      </select>
+                    </div>
                   </div>
 
                   <button
@@ -1517,10 +1797,28 @@ export default function AIVideoCreatorPage({
                                   className="p-3 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-2"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="text-[11px] font-bold text-violet-300">
                                         Cena {sc.scene_number}
                                       </span>
+                                      {sc.era && (
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                            sc.era === 'hook'
+                                              ? 'bg-amber-500/20 border border-amber-500/50 text-amber-200'
+                                              : sc.era === 'antes'
+                                              ? 'bg-[#FF5A36]/20 border border-[#FF5A36]/50 text-[#FFB19C]'
+                                              : 'bg-sky-500/20 border border-sky-500/50 text-sky-200'
+                                          }`}
+                                        >
+                                          {sc.era === 'hook' ? 'GANCHO' : sc.era === 'antes' ? 'ANTES' : 'HOJE'}
+                                        </span>
+                                      )}
+                                      {sc.shot_role && (
+                                        <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-300">
+                                          {sc.shot_role === 'host' ? '🎤 Apresentador (Lip-Sync)' : '🎞️ B-Roll / Off'}
+                                        </span>
+                                      )}
                                       {sc.visual_engine && (
                                         <span className="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-mono text-zinc-300">
                                           {sc.visual_engine}
@@ -1662,6 +1960,21 @@ export default function AIVideoCreatorPage({
                                           className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-400"
                                         />
                                       </div>
+                                      {(sc.veo_flow_prompt || activeSeries.script_format === 'antes_hoje_host') && (
+                                        <div>
+                                          <label className="block text-[10px] text-sky-300/80 mb-0.5 font-semibold">
+                                            🎬 Prompt pronto Google Flow / Veo 3 (já inclui fala PT-BR Lip-Sync — enviado automaticamente ao clicar em 🎬 Flow):
+                                          </label>
+                                          <textarea
+                                            rows={2}
+                                            value={sc.veo_flow_prompt || buildVeoFlowPromptForScene(sc)}
+                                            onChange={(e) =>
+                                              updateSceneField(chIdx, scIdx, 'veo_flow_prompt', e.target.value)
+                                            }
+                                            className="w-full bg-zinc-900/90 border border-sky-800/50 rounded-lg px-2.5 py-1.5 text-[11px] text-sky-100/90 font-mono"
+                                          />
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </div>

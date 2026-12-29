@@ -38,6 +38,7 @@ class SeriesGenerateScriptRequest(BaseModel):
     visual_style: str = Field(default="cinematic")
     cta_mode: str = Field(default="follow_next")
     extra_instructions: str = Field(default="")
+    script_format: str = Field(default="standard")
 
 
 class SeriesRenderRequest(BaseModel):
@@ -50,6 +51,8 @@ class SeriesRenderRequest(BaseModel):
     burn_subtitles: bool = Field(default=True)
     show_chapter_badge: bool = Field(default=True)
     force_regenerate_images: bool = Field(default=False)
+    use_clip_audio: bool = Field(default=False)
+    transition_mode: str = Field(default="xfade")
 
 
 @router.get("/presets")
@@ -109,6 +112,7 @@ def create_series_script(req: SeriesGenerateScriptRequest) -> dict[str, Any]:
             visual_style=req.visual_style,
             cta_mode=req.cta_mode,
             extra_instructions=req.extra_instructions,
+            script_format=req.script_format,
             ai_cfg=load_settings()["ai"],
         )
         return {"series": series}
@@ -122,7 +126,16 @@ def update_series_script(series_id: str, body: dict[str, Any]) -> dict[str, Any]
         existing = load_series_project(series_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    for key in ("series_title", "character_bible", "chapters", "visual_style", "genre", "language"):
+    for key in (
+        "series_title",
+        "character_bible",
+        "host_anchor_prompt",
+        "script_format",
+        "chapters",
+        "visual_style",
+        "genre",
+        "language",
+    ):
         if key in body:
             existing[key] = body[key]
     saved = save_series_project(existing)
@@ -147,6 +160,8 @@ def start_series_render(series_id: str, req: SeriesRenderRequest) -> dict[str, A
             burn_subtitles=req.burn_subtitles,
             show_chapter_badge=req.show_chapter_badge,
             force_regenerate_images=req.force_regenerate_images,
+            use_clip_audio=req.use_clip_audio,
+            transition_mode=req.transition_mode,
         )
         return {"status": st}
     except RuntimeError as exc:

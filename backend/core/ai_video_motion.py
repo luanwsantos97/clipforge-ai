@@ -296,7 +296,7 @@ def _estimate_scene_depth_map(rgb_small: np.ndarray) -> np.ndarray:
 def _select_atmosphere_mode(visual_style: str, genre: str) -> str:
     st = (visual_style or "").lower()
     gn = (genre or "").lower()
-    if gn == "viagens" or st == "paradise_4k":
+    if gn == "viagens" or st in ("paradise_4k", "retro_vlog_golden"):
         return "sunbeams"
     if gn == "nostalgia_retro" or st in ("vhs_90s", "kodak_80s", "vintage_50s_70s", "retro_2000s"):
         return "retro_film"
