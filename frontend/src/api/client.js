@@ -272,6 +272,19 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {}),
     }),
+  getDevicePresets: () => request('/api/publish/device-presets'),
+  generateDeviceIdentity: (payload) =>
+    request('/api/publish/generate-identity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }),
+  exportAntidetectProfile: (profile) =>
+    request('/api/publish/export-antidetect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile }),
+    }),
 
   getRadarNiches: () => request('/api/radar/niches'),
   searchRadar: (payload) =>

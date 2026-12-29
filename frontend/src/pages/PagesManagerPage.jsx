@@ -23,17 +23,21 @@ import {
   Image as ImageIcon,
   Globe,
   ShieldCheck,
+  MonitorSmartphone,
+  RefreshCw,
+  Copy,
 } from 'lucide-react'
 import { api } from '../api/client'
 import SocialConnectWizard from '../components/SocialConnectWizard'
 
 const PAGE_THEMES = [
+  { id: 'religiao', label: 'Fé Cristã / Motivação & Palavra' },
+  { id: 'motivacional', label: 'Motivacional / Mindset' },
   { id: 'viagens', label: 'Viagens & Paisagens Paradisíacas' },
   { id: 'memes', label: 'Memes / Shitpost (Dark Anime)' },
   { id: 'anime', label: 'Anime / Edits' },
   { id: 'gaming', label: 'Gaming / Clips' },
   { id: 'podcast', label: 'Podcast / Cortes' },
-  { id: 'motivacional', label: 'Motivacional / Mindset' },
   { id: 'curiosidades', label: 'Curiosidades / Mistérios' },
   { id: 'nostalgia', label: 'Retrô / Nostalgia (VHS / Anos 80–90)' },
   { id: 'noticias', label: 'Notícias / Atualidades' },
@@ -68,6 +72,54 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
   const [testingProxy, setTestingProxy] = useState(false)
   const [proxyTestResult, setProxyTestResult] = useState(null)
   const [showProxyPass, setShowProxyPass] = useState(false)
+  const [devicePresets, setDevicePresets] = useState([])
+  const [brTimezones, setBrTimezones] = useState([])
+  const [generatingIdent, setGeneratingIdent] = useState(false)
+
+  useEffect(() => {
+    api
+      .getDevicePresets()
+      .then((res) => {
+        setDevicePresets(res.presets || [])
+        setBrTimezones(res.timezones || [])
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleGenerateIdentity = async (presetId = 'auto', timezoneId = null) => {
+    if (!activeProfile) return
+    setGeneratingIdent(true)
+    try {
+      const otherPresets = (viral.profiles || [])
+        .filter((p) => p.id !== activeProfile.id && p.device_identity?.preset_id)
+        .map((p) => p.device_identity.preset_id)
+      const tz = timezoneId || activeProfile.device_identity?.timezone || 'America/Sao_Paulo'
+      const res = await api.generateDeviceIdentity({
+        preset_id: presetId,
+        timezone: tz,
+        exclude_presets: presetId === 'auto' ? otherPresets : [],
+      })
+      if (res.ok && res.identity) {
+        updateActiveProfile({ device_identity: res.identity })
+        notify(`Nova máquina gerada: ${res.identity.label} (${res.identity.machine_name})! Clique em Salvar Páginas.`)
+      }
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setGeneratingIdent(false)
+    }
+  }
+
+  const handleCopyAntidetect = async () => {
+    if (!activeProfile) return
+    try {
+      const res = await api.exportAntidetectProfile(activeProfile)
+      await navigator.clipboard.writeText(res.copy_text || '')
+      notify('Ficha completa (Proxy + SO + User-Agent + Tela + Fuso) copiada para colar no AdsPower / Dolphin{anty}!')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
 
   const handleTestProxy = async () => {
     if (!activeProfile) return
@@ -320,6 +372,8 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
         activeProfile.default_header_text ||
         (activeProfile.theme === 'viagens'
           ? 'Imagine acordar com essa vista amanhã... Com quem você viria pra cá?'
+          : activeProfile.theme === 'religiao'
+          ? 'Se esse vídeo chegou em você hoje, não foi por acaso... recebe essa palavra!'
           : 'Você precisa assistir até o final — com quem você dividiria esse momento?')
       const res = await api.previewPageTemplate(activeProfile, sampleText, {
         card_theme: activeProfile.card_theme || null,
@@ -410,15 +464,27 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-zinc-100 truncate">{p.name}</div>
                         <div className="text-[11px] text-zinc-400 truncate">{p.handle}</div>
-                        <span
-                          className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                            connectedCount > 0
-                              ? 'bg-emerald-950/70 text-emerald-300'
-                              : 'bg-zinc-800 text-zinc-400'
-                          }`}
-                        >
-                          {connectedCount > 0 ? `${connectedCount} rede(s) conectada(s)` : 'Modo Manual'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          <span
+                            className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                              connectedCount > 0
+                                ? 'bg-emerald-950/70 text-emerald-300'
+                                : 'bg-zinc-800 text-zinc-400'
+                            }`}
+                          >
+                            {connectedCount > 0 ? `${connectedCount} rede(s)` : 'Manual'}
+                          </span>
+                          {p.proxy_url?.trim() && (
+                            <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                              IP ✓
+                            </span>
+                          )}
+                          {p.device_identity?.enabled && (
+                            <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-violet-500/15 border border-violet-500/30 text-violet-200 truncate max-w-[92px]">
+                              {p.device_identity.os_name}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <button
@@ -1296,6 +1362,127 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
                       {proxyTestResult.message}
                     </div>
                   )}
+
+                  {/* Identidade de Máquina / SO / Device ID exclusiva por página */}
+                  <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <MonitorSmartphone className="w-4 h-4 text-violet-400 shrink-0" />
+                        <span className="text-xs font-bold text-violet-200">
+                          Identidade da Máquina, Sistema Operacional &amp; Device ID
+                        </span>
+                        {activeProfile.device_identity?.enabled ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/20 border border-violet-500/40 text-violet-200">
+                            {activeProfile.device_identity.os_name} · {activeProfile.device_identity.machine_name}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400">
+                            Não gerada (padrão)
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateIdentity('auto')}
+                          disabled={generatingIdent}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/35 border border-violet-500/45 text-violet-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          title="Sorteia um SO, modelo de dispositivo, Hostname, Device ID e User-Agent diferentes das suas outras páginas"
+                        >
+                          {generatingIdent ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3" />
+                          )}
+                          {activeProfile.device_identity?.enabled ? 'Trocar Máquina / Novos IDs' : 'Gerar Máquina Única'}
+                        </button>
+                        {activeProfile.device_identity?.enabled && (
+                          <button
+                            type="button"
+                            onClick={handleCopyAntidetect}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold cursor-pointer"
+                            title="Copia Proxy + SO + User-Agent + Resolução + CPU/RAM + Fuso para espelhar esta conta no AdsPower ou Dolphin{anty}"
+                          >
+                            <Copy className="w-3 h-3" />
+                            Copiar p/ AdsPower / Dolphin
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-1">
+                          Sistema Operacional &amp; Aparelho desta conta
+                        </label>
+                        <select
+                          value={activeProfile.device_identity?.preset_id || ''}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            if (!val) {
+                              updateActiveProfile({ device_identity: null })
+                            } else {
+                              handleGenerateIdentity(val)
+                            }
+                          }}
+                          className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs text-zinc-100"
+                        >
+                          <option value="">Padrão (sem perfil de dispositivo)</option>
+                          {devicePresets.map((dp) => (
+                            <option key={dp.id} value={dp.id}>
+                              {dp.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-1">Fuso Horário da Conta (BR)</label>
+                        <select
+                          value={activeProfile.device_identity?.timezone || 'America/Sao_Paulo'}
+                          onChange={(e) => {
+                            if (activeProfile.device_identity) {
+                              updateActiveProfile({
+                                device_identity: { ...activeProfile.device_identity, timezone: e.target.value },
+                              })
+                            } else {
+                              handleGenerateIdentity('auto', e.target.value)
+                            }
+                          }}
+                          className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs text-zinc-100"
+                        >
+                          {(brTimezones.length
+                            ? brTimezones
+                            : [{ id: 'America/Sao_Paulo', label: 'São Paulo / Brasília (UTC-3)' }]
+                          ).map((tz) => (
+                            <option key={tz.id} value={tz.id}>
+                              {tz.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {activeProfile.device_identity?.enabled && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-zinc-900/80 border border-white/8 text-[10px] font-mono text-zinc-300">
+                        <div className="truncate">
+                          <span className="text-zinc-500">Máquina:</span> {activeProfile.device_identity.device_model} ({activeProfile.device_identity.machine_name})
+                        </div>
+                        <div className="truncate">
+                          <span className="text-zinc-500">Device ID:</span> {activeProfile.device_identity.device_id}
+                        </div>
+                        <div className="truncate">
+                          <span className="text-zinc-500">Tela / HW:</span> {activeProfile.device_identity.screen_resolution} · {activeProfile.device_identity.hardware_concurrency}c / {activeProfile.device_identity.device_memory}GB
+                        </div>
+                        <div className="truncate">
+                          <span className="text-zinc-500">Upload / Meta:</span> {activeProfile.device_identity.upload_prefix}xxxx.mp4 · {activeProfile.meta_app_id ? `App #${activeProfile.meta_app_id.slice(-4)} ✓` : 'Sem App ID próprio'}
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-[10px] text-zinc-500 leading-relaxed">
+                      Cada conta configurada aqui envia <strong>User-Agent, Client Hints, idioma, nome de arquivo e carimbo MP4 próprios</strong> — nunca repetindo os dados de outra página. Para manter o mesmo isolamento ao abrir o Instagram/Facebook no navegador, use <strong>Copiar p/ AdsPower / Dolphin</strong> (ambos têm plano grátis para até 3–5 contas).
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">

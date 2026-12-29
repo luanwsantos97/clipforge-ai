@@ -337,6 +337,7 @@ PAGE_THEME_STYLES: dict[str, str] = {
     "anime": "dark dramatic anime protagonist silhouette with glowing eyes, cinematic rim lighting, subtle cosmic particles on black background",
     "podcast": "modern minimalist neon studio microphone icon with sound waves, dark matte background, violet and gold accents",
     "motivacional": "stoic dark luxury minimalist emblem, glowing golden crown or lion silhouette on pure black background, dramatic lighting",
+    "religiao": "sacred minimalist Christian faith emblem, radiant golden cross and peaceful light rays rising over deep royal navy and warm gold dark background, clean reverent modern logo",
     "curiosidades": "mysterious glowing cosmic eye or neon brain lightning symbol, deep dark space background, crisp modern viral page icon",
     "noticias": "bold modern breaking news badge emblem, sharp geometric globe/bolt mark, dark background with red and white high-contrast lighting",
     "nostalgia": "retro 80s and 90s synthwave nostalgia emblem, glowing vintage CRT television or classic VHS cassette tape with sunset neon pink orange and cyan grid aura on deep dark purple-black background",
@@ -436,6 +437,7 @@ def _generate_themed_emblem_svg(page_theme: str) -> str:
         "anime": ("#ec4899", "#8b5cf6", "#090414"),
         "gaming": ("#06b6d4", "#a855f7", "#050b14"),
         "motivacional": ("#f59e0b", "#fef08a", "#0c0904"),
+        "religiao": ("#eab308", "#fde68a", "#0a0e1a"),
         "podcast": ("#8b5cf6", "#f43f5e", "#0b0612"),
         "curiosidades": ("#10b981", "#38bdf8", "#041010"),
         "noticias": ("#ef4444", "#f97316", "#120505"),
@@ -1192,6 +1194,7 @@ def _render_fallback_reel_cover(out_path: Path, page_name: str, page_theme: str)
         "memes": ((30, 18, 66), (124, 58, 237), (56, 189, 248)),
         "nostalgia": ((59, 13, 66), (236, 72, 153), (251, 146, 60)),
         "motivacional": ((24, 20, 12), (180, 83, 9), (253, 224, 71)),
+        "religiao": ((15, 23, 42), (161, 98, 7), (254, 240, 138)),
         "curiosidades": ((6, 44, 48), (16, 185, 129), (56, 189, 248)),
         "geral": ((17, 24, 39), (109, 40, 217), (236, 72, 153)),
     }

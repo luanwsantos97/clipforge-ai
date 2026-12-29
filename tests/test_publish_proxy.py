@@ -196,3 +196,77 @@ def test_api_test_publish_proxy_endpoint(monkeypatch):
     assert "MinhaSenha123" not in body["proxy_masked"]
     assert "MinhaSenha123" not in body["message"]
     assert "IP isolado" in body["message"]
+
+
+def test_device_identity_generation_and_http_header_isolation(monkeypatch):
+    from backend.core import device_identity
+
+    # Simula 3 contas diferentes sem repetir o mesmo SO/dispositivo
+    id1 = device_identity.generate_device_identity("auto", exclude_presets=[])
+    id2 = device_identity.generate_device_identity("auto", exclude_presets=[id1["preset_id"]])
+    id3 = device_identity.generate_device_identity(
+        "auto", exclude_presets=[id1["preset_id"], id2["preset_id"]]
+    )
+
+    assert len({id1["preset_id"], id2["preset_id"], id3["preset_id"]}) == 3
+    assert len({id1["device_id"], id2["device_id"], id3["device_id"]}) == 3
+    assert len({id1["machine_name"], id2["machine_name"], id3["machine_name"]}) == 3
+    assert "python-httpx" not in id1["user_agent"].lower()
+
+    # Verifica que headers da identidade são injetados SEM sobrescrever Authorization explícito
+    monkeypatch.setattr(publisher, "load_settings", lambda: {"safety": {"publish_proxy_url": ""}})
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured["headers"] = kwargs.get("headers") or {}
+        return SimpleNamespace(status_code=200, text="{}", json=lambda: {})
+
+    monkeypatch.setattr(publisher.httpx, "post", fake_post)
+
+    prof = {"name": "Fé Diária", "handle": "@fediaria", "device_identity": id1}
+    with publisher._publish_proxy_context(prof):
+        publisher._pub_post(
+            "https://graph.facebook.com/v21.0/me/media",
+            headers={"Authorization": "Bearer TOKEN_EXPLICITO"},
+        )
+
+    assert captured["headers"]["User-Agent"] == id1["user_agent"]
+    assert captured["headers"]["Accept-Language"] == id1["accept_language"]
+    assert captured["headers"]["Authorization"] == "Bearer TOKEN_EXPLICITO"
+
+    # Nome de arquivo realista compatível com o dispositivo
+    fname = device_identity.format_upload_filename(prof, ".mp4")
+    assert fname.startswith(id1["upload_prefix"]) and fname.endswith(".mp4")
+
+    # Endpoints REST de presets, geração e exportação Antidetect
+    client = TestClient(app)
+    r_presets = client.get("/api/publish/device-presets")
+    assert r_presets.status_code == 200
+    assert len(r_presets.json()["presets"]) >= 6
+
+    r_gen = client.post(
+        "/api/publish/generate-identity",
+        json={"preset_id": "iphone_ios_br", "timezone": "America/Sao_Paulo"},
+    )
+    assert r_gen.status_code == 200
+    gen_id = r_gen.json()["identity"]
+    assert gen_id["os_platform"] == "iOS"
+    assert gen_id["timezone"] == "America/Sao_Paulo"
+
+    r_exp = client.post(
+        "/api/publish/export-antidetect",
+        json={
+            "profile": {
+                "name": "Fé Cristã",
+                "handle": "@fecrista",
+                "proxy_url": "187.10.20.30:8080:u:p",
+                "device_identity": gen_id,
+            }
+        },
+    )
+    assert r_exp.status_code == 200
+    copy_txt = r_exp.json()["copy_text"]
+    assert "iOS 18.2" in copy_txt
+    assert "187.10.20.30:8080:u:p" in copy_txt
+    assert gen_id["device_id"] in copy_txt
+

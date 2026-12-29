@@ -195,9 +195,41 @@ def inspect_meta(body: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/test-proxy")
 def test_proxy_endpoint(body: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Testa um proxy HTTP/HTTPS/SOCKS5 (ou o proxy da página/global) e retorna o IP real de saída + país/ISP."""
+    """Testa um proxy HTTP/HTTPS/SOCKS5 (ou o proxy da página/global) e retorna o IP real de saída + país/ISP + máquina ativa."""
     payload = body or {}
     return test_publish_proxy(
         proxy_url=payload.get("proxy_url"),
         profile=payload.get("profile") if isinstance(payload.get("profile"), dict) else None,
     )
+
+
+@router.get("/device-presets")
+def list_device_presets() -> dict[str, Any]:
+    """Retorna os presets realistas de Sistema Operacional/Dispositivo (BR) e fusos horários."""
+    from backend.core.device_identity import BRAZIL_TIMEZONES, DEVICE_PRESETS
+
+    return {"presets": DEVICE_PRESETS, "timezones": BRAZIL_TIMEZONES}
+
+
+@router.post("/generate-identity")
+def generate_device_identity_endpoint(body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Gera uma identidade única de máquina/SO/Device ID/User-Agent para uma página, evitando repetir presets já usados."""
+    from backend.core.device_identity import generate_device_identity
+
+    payload = body or {}
+    ident = generate_device_identity(
+        preset_id=str(payload.get("preset_id") or "auto"),
+        timezone_id=str(payload.get("timezone") or "America/Sao_Paulo"),
+        exclude_presets=list(payload.get("exclude_presets") or []),
+    )
+    return {"ok": True, "identity": ident}
+
+
+@router.post("/export-antidetect")
+def export_antidetect_endpoint(body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Retorna ficha completa pronta para espelhar esta página no AdsPower ou Dolphin{anty}."""
+    from backend.core.device_identity import build_antidetect_export
+
+    payload = body or {}
+    profile = payload.get("profile") if isinstance(payload.get("profile"), dict) else {}
+    return build_antidetect_export(profile)

@@ -17,6 +17,11 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from backend.core.composer import strip_video_metadata
+from backend.core.device_identity import (
+    build_identity_http_headers,
+    format_upload_filename,
+    get_profile_device_identity,
+)
 from backend.core.config import (
     AUDIO_TRACKS_DIR,
     BRAND_DIR,
@@ -46,6 +51,12 @@ _active_proxy_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 _active_proxy_source_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "clipforge_publish_proxy_source", default="direct"
+)
+_active_headers_var: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
+    "clipforge_publish_headers", default=None
+)
+_active_profile_var: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "clipforge_publish_profile", default=None
 )
 
 
@@ -151,26 +162,53 @@ def _publish_proxy_context(
     profile: dict[str, Any] | None = None,
     explicit_proxy: str | None = None,
 ):
-    if profile is None and explicit_proxy is None and _active_proxy_var.get() is not None:
+    if profile is None and explicit_proxy is None and (
+        _active_proxy_var.get() is not None or _active_headers_var.get() is not None
+    ):
         yield _active_proxy_var.get(), _active_proxy_source_var.get()
         return
     proxy_url, source = resolve_publish_proxy(profile=profile, explicit_proxy=explicit_proxy)
+    ident_headers = build_identity_http_headers(profile) or None
     t_url = _active_proxy_var.set(proxy_url)
     t_src = _active_proxy_source_var.set(source)
+    t_hdr = _active_headers_var.set(ident_headers)
+    t_prof = _active_profile_var.set(profile if isinstance(profile, dict) else None)
     try:
         yield proxy_url, source
     finally:
         _active_proxy_var.reset(t_url)
         _active_proxy_source_var.reset(t_src)
+        _active_headers_var.reset(t_hdr)
+        _active_profile_var.reset(t_prof)
+
+
+def _merge_identity_headers(explicit_headers: dict[str, Any] | None) -> dict[str, str] | None:
+    ident_headers = _active_headers_var.get()
+    if not ident_headers:
+        return explicit_headers
+    merged: dict[str, str] = dict(ident_headers)
+    if explicit_headers:
+        existing_lower = {k.lower(): k for k in merged}
+        for k, v in explicit_headers.items():
+            prev = existing_lower.get(k.lower())
+            if prev and prev != k:
+                merged.pop(prev, None)
+            merged[k] = v
+    return merged
 
 
 def _pub_request(method: str, url: str, **kwargs: Any) -> httpx.Response:
-    """Executa requisição HTTP de publicação/API social respeitando o proxy ativo do contexto.
-    Sem proxy configurado: delega direto ao httpx.<method> (preservando compatibilidade total).
+    """Executa requisição HTTP de publicação/API social respeitando proxy + identidade de dispositivo ativos.
+    Sem proxy nem identidade configurados: delega direto ao httpx.<method> (preservando compatibilidade total).
+    Com identidade ativa: aplica User-Agent, Accept-Language e Client Hints exclusivos da página.
     Com proxy configurado: roteia 100% via httpx.Client(proxy=...) e, se strict=True (padrão),
     NUNCA vaza o IP real caso o proxy caia ou recuse autenticação.
     """
     proxy_url = _active_proxy_var.get()
+    merged_headers = _merge_identity_headers(kwargs.get("headers"))
+    if merged_headers is not None:
+        kwargs["headers"] = merged_headers
+
     if not proxy_url:
         return getattr(httpx, method.lower())(url, **kwargs)
 
@@ -241,9 +279,12 @@ def test_publish_proxy(
     city = ""
     isp = ""
 
+    ident = get_profile_device_identity(profile)
+    ident_headers = build_identity_http_headers(profile)
+
     try:
         with httpx.Client(proxy=resolved, timeout=15.0, follow_redirects=True) as cli:
-            r = cli.get("https://ipwho.is/")
+            r = cli.get("https://ipwho.is/", headers=ident_headers or None)
             if r.status_code == 200:
                 d = r.json()
                 if isinstance(d, dict) and d.get("ip"):
@@ -254,7 +295,7 @@ def test_publish_proxy(
                     conn = d.get("connection") or {}
                     isp = str(conn.get("isp") or conn.get("org") or "")
             if not exit_ip:
-                r2 = cli.get("https://api.ipify.org?format=json")
+                r2 = cli.get("https://api.ipify.org?format=json", headers=ident_headers or None)
                 if r2.status_code == 200:
                     exit_ip = str((r2.json() or {}).get("ip") or "")
     except httpx.ProxyError as exc:
@@ -318,12 +359,18 @@ def test_publish_proxy(
     src_label = {"profile": "Proxy da Página", "global": "Proxy Global", "explicit": "Proxy informado"}.get(
         source, "Proxy"
     )
+    dev_txt = (
+        f" · Máquina: {ident.get('label')} ({ident.get('machine_name')})"
+        if ident
+        else ""
+    )
     msg = (
         f"{src_label} funcionando! IP de saída: {exit_ip}"
         + (f" ({loc_txt})" if loc_txt else "")
         + isp_txt
         + f" · {latency_ms}ms"
         + iso_txt
+        + dev_txt
     )
 
     return {
@@ -338,6 +385,9 @@ def test_publish_proxy(
         "city": city,
         "isp": isp,
         "latency_ms": latency_ms,
+        "device_label": ident.get("label") if ident else "",
+        "machine_name": ident.get("machine_name") if ident else "",
+        "user_agent": ident.get("user_agent") if ident else "",
         "message": msg,
     }
 
@@ -1249,11 +1299,12 @@ def _publish_facebook_page_video(
         form_data["published"] = "false"
         form_data["scheduled_publish_time"] = str(int(scheduled_publish_time))
 
+    upload_fname = format_upload_filename(_active_profile_var.get(), ".mp4")
     with video_path.open("rb") as f:
         resp = _pub_post(
             url,
             data=form_data,
-            files={"source": (video_path.name, f, "video/mp4")},
+            files={"source": (upload_fname, f, "video/mp4")},
             timeout=300.0,
         )
     if resp.status_code >= 400:
@@ -1986,10 +2037,13 @@ def _normalize_platforms(platform: str, platforms: list[str] | None) -> list[str
 
 
 def _prepare_clean_upload_mp4(video_path: Path, job_id: str) -> Path:
-    """Gera cópia temporária sem metadados (EXIF/título/encoder) imediatamente antes do upload."""
+    """Gera cópia temporária sem metadados (EXIF/título/encoder) imediatamente antes do upload.
+    Quando a página possui Identidade de Máquina ativa no contexto, aplica carimbo temporal natural único no contêiner."""
     clean_dir = CACHE_DIR / "publish_clean"
     clean_dir.mkdir(parents=True, exist_ok=True)
     clean_mp4 = clean_dir / f"{job_id}.mp4"
+    if get_profile_device_identity(_active_profile_var.get()) is not None:
+        return strip_video_metadata(video_path, clean_mp4, unique_creation_time=True)
     return strip_video_metadata(video_path, clean_mp4)
 
 
@@ -2042,14 +2096,14 @@ def execute_publish_job(
         },
     )
 
-    clean_mp4 = _prepare_clean_upload_mp4(video_path, job_id)
     tmp_files: list[Path] = []
-    if clean_mp4 != video_path:
-        tmp_files.append(clean_mp4)
-
     _proxy_stack = contextlib.ExitStack()
     try:
         active_proxy, _proxy_src = _proxy_stack.enter_context(_publish_proxy_context(profile))
+        active_ident = get_profile_device_identity(profile)
+        clean_mp4 = _prepare_clean_upload_mp4(video_path, job_id)
+        if clean_mp4 != video_path:
+            tmp_files.append(clean_mp4)
         # 1. Mixagem opcional de música de fundo por vídeo (só aplica se o usuário marcou neste vídeo!)
         publish_mp4 = clean_mp4
         applied_music_name = ""
@@ -2067,6 +2121,8 @@ def execute_publish_job(
         notes: list[str] = []
         if active_proxy:
             notes.append(f"proxy: {mask_proxy_url(active_proxy)}")
+        if active_ident:
+            notes.append(f"dispositivo: {active_ident.get('os_name')} ({active_ident.get('machine_name')})")
         if applied_music_name:
             notes.append(f"música: {applied_music_name}")
 
@@ -2432,11 +2488,13 @@ def publish_facebook_page_photo(
             data["published"] = "true"
 
         mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
+        ext = ".png" if mime == "image/png" else ".jpg"
+        upload_img_name = format_upload_filename(_active_profile_var.get(), ext)
         with image_path.open("rb") as fh:
             r = _pub_post(
                 f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_page_id}/photos",
                 data=data,
-                files={"source": (image_path.name, fh, mime)},
+                files={"source": (upload_img_name, fh, mime)},
                 timeout=120.0,
             )
         if r.status_code >= 400:

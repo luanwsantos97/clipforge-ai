@@ -848,8 +848,14 @@ def _retime_segments(
     return out
 
 
-def strip_video_metadata(src_mp4: Path, dst_mp4: Path | None = None) -> Path:
-    """Remove TODOS os metadados (EXIF, título original, comentários, encoder, capítulos) via remux sem perda."""
+def strip_video_metadata(
+    src_mp4: Path,
+    dst_mp4: Path | None = None,
+    unique_creation_time: bool = False,
+) -> Path:
+    """Remove TODOS os metadados (EXIF, título original, comentários, encoder, capítulos) via remux sem perda.
+    Quando unique_creation_time=True, grava apenas um carimbo creation_time UTC natural com leve variação
+    para que uploads de páginas diferentes nunca compartilhem estrutura temporal/hash idênticos."""
     ffmpeg = find_ffmpeg()
     target = dst_mp4 or src_mp4
     if not ffmpeg or not src_mp4.exists():
@@ -860,31 +866,40 @@ def strip_video_metadata(src_mp4: Path, dst_mp4: Path | None = None) -> Path:
     in_place = target.resolve() == src_mp4.resolve()
     tmp_out = target.with_suffix(".clean.mp4") if in_place else target
     tmp_out.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(src_mp4),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a?",
+        "-c",
+        "copy",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+    ]
+    if unique_creation_time:
+        import random as _rnd
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+        ct = (_dt.now(_tz.utc) - _td(seconds=_rnd.SystemRandom().randint(45, 720))).strftime("%Y-%m-%dT%H:%M:%S.000000Z")
+        cmd.extend(["-metadata", f"creation_time={ct}"])
+    cmd.extend([
+        "-fflags",
+        "+bitexact",
+        "-movflags",
+        "+faststart",
+        str(tmp_out),
+    ])
     proc = subprocess.run(
-        [
-            ffmpeg,
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            str(src_mp4),
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a?",
-            "-c",
-            "copy",
-            "-map_metadata",
-            "-1",
-            "-map_chapters",
-            "-1",
-            "-fflags",
-            "+bitexact",
-            "-movflags",
-            "+faststart",
-            str(tmp_out),
-        ],
+        cmd,
         capture_output=True,
         text=True,
         encoding="utf-8",
