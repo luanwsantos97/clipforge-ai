@@ -434,6 +434,69 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
               />
             </div>
 
+            <div className="rounded-xl bg-[#FF5A36]/10 border border-[#FF5A36]/40 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#F4F1EA]">
+                  🎬 Phai-M1 · Vídeo Real 9:16 + Áudio Nativo (4Paradigm / Phanthy · API Grátis MyRikko)
+                </label>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <a
+                    href="https://myrikko.ai/models/phanthy/phai-m1"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2 py-0.5 rounded-md bg-[#FF5A36] hover:bg-[#e84c2a] text-white text-[11px] font-bold"
+                  >
+                    Pegar API Key Grátis ↗
+                  </a>
+                  <a
+                    href="https://phai.phanthy.com/console"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] text-sky-300 hover:text-sky-200 underline"
+                  >
+                    Console Web Phai-M1
+                  </a>
+                  <a
+                    href="https://huggingface.co/PhaiModelLab/Phai-M1"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] text-zinc-400 hover:text-zinc-200 underline"
+                  >
+                    Pesos 22B (HF)
+                  </a>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="password"
+                  value={ai.phai_api_key || ''}
+                  onChange={(e) => setAi({ ...ai, phai_api_key: e.target.value })}
+                  placeholder="Cole sua MyRikko / Phai API Key (grátis)..."
+                  className="sm:col-span-2 w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
+                />
+                <select
+                  value={ai.phai_resolution || '720p'}
+                  onChange={(e) => setAi({ ...ai, phai_resolution: e.target.value })}
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
+                  title="Resolução padrão dos vídeos gerados na Phai-M1"
+                >
+                  <option value="480p">480p (Mais rápido · 512×896)</option>
+                  <option value="720p">720p (Recomendado · 704×1280)</option>
+                  <option value="1080p">1080p (Full HD · 1088×1920)</option>
+                </select>
+              </div>
+              <input
+                type="url"
+                value={ai.phai_base_url || 'https://myrikko.ai/api/v3'}
+                onChange={(e) => setAi({ ...ai, phai_base_url: e.target.value })}
+                placeholder="https://myrikko.ai/api/v3 (padrão oficial — ou URL de instância própria Ark/Phai)"
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-[11px] text-zinc-400 font-mono"
+              />
+              <p className="text-[10px] text-zinc-300/85 leading-relaxed">
+                Gera vídeos 9:16 de <strong>5 a 20 segundos</strong> com <strong>áudio estéreo sincronizado nativo</strong> (fala, SFX e ambiente) direto na nuvem — sem precisar de GPU NVIDIA de 48GB local! Funciona em Texto→Vídeo, Foto→Vídeo e também entra na cascata automática.
+              </p>
+            </div>
+
             <div className="rounded-xl bg-emerald-950/20 border border-emerald-500/30 p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-emerald-300">

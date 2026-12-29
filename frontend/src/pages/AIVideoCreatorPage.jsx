@@ -689,13 +689,38 @@ export default function AIVideoCreatorPage({
     }
   }
 
+  const buildPhaiPromptForScene = (sc) => {
+    if (!activeSeries) return ''
+    const bible = (activeSeries.character_bible || '').trim()
+    const cleanVis = String(sc?.image_prompt || '')
+      .replace(/,?\s*\b(?:strictly\s+)?no\s+(?:on-screen\s+)?(?:text|subtitles|captions|watermark|watermarks|overlays)\b\.?/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const narr = String(sc?.narration || '').trim().replace(/"/g, "'")
+    const parts = [cleanVis]
+    if (bible && !cleanVis.toLowerCase().includes(bible.slice(0, 35).toLowerCase())) {
+      parts.push(`Main subject and setting: ${bible.slice(0, 160)}`)
+    }
+    if (useClipAudio && narr) {
+      parts.push(`Clear synchronized speech in natural Brazilian Portuguese: "${narr}", with subtle realistic ambient sound matching the scene`)
+    } else {
+      parts.push('Smooth continuous cinematic camera motion with realistic ambient stereo sound matching the scene')
+    }
+    return parts.filter(Boolean).join('. ') + '.'
+  }
+
   const launchSceneWebAi = async (ch, sc, provider) => {
     if (!activeSeries) return
     const bible = (activeSeries.character_bible || '').trim()
-    const isVideoTool = ['flow', 'dreamina', 'pixverse', 'kling'].includes(provider)
+    const isVideoTool = ['flow', 'phai', 'dreamina', 'pixverse', 'kling'].includes(provider)
     const isVlog = activeSeries.script_format === 'antes_hoje_host' || Boolean(sc.veo_flow_prompt)
     const stillPrompt = `${sc.image_prompt}. Consistent character & setting: ${bible}. Vertical 9:16 cinematic shot, high detail, strictly no text, no watermark.`
-    const basePrompt = isVideoTool && isVlog ? buildVeoFlowPromptForScene(sc) : stillPrompt
+    const basePrompt =
+      provider === 'phai'
+        ? buildPhaiPromptForScene(sc)
+        : isVideoTool && isVlog
+        ? buildVeoFlowPromptForScene(sc)
+        : stillPrompt
     const chatPrompt =
       provider === 'chatgpt'
         ? `Gere uma imagem vertical 9:16 cinematográfica (sem texto e sem marca d'água): ${stillPrompt}`
@@ -718,6 +743,7 @@ export default function AIVideoCreatorPage({
       chatgpt: { label: 'ChatGPT', url: `https://chatgpt.com/?q=${encodeURIComponent(chatPrompt)}` },
       gemini: { label: 'Gemini / Nano Banana PRO', url: 'https://gemini.google.com/app' },
       flow: { label: 'Google Flow PRO', url: 'https://labs.google/fx/tools/flow' },
+      phai: { label: 'Phai-M1 (Console Web Grátis)', url: 'https://phai.phanthy.com/console' },
       dreamina: { label: 'Dreamina (Grátis/dia)', url: 'https://dreamina.capcut.com/' },
       pixverse: { label: 'PixVerse (Grátis/dia)', url: 'https://app.pixverse.ai/' },
       kling: { label: 'Kling AI (Grátis/dia)', url: 'https://app.klingai.com/' },
@@ -735,6 +761,8 @@ export default function AIVideoCreatorPage({
     notify(
       provider === 'chatgpt'
         ? `ChatGPT aberto com o prompt da Cena ${sc.scene_number}! Clique em Baixar na imagem e eu anexo na Cena ${sc.scene_number} automaticamente.`
+        : provider === 'phai'
+        ? `🌊 Prompt otimizado Phai-M1 (LTX-2.5 + áudio) da Cena ${sc.scene_number} copiado! Cole no console da Phai-M1 em 9:16 e clique em baixar — capturo automaticamente!`
         : provider === 'flow' && isVlog
         ? `🎬 Prompt Veo 3 com fala PT-BR Lip-Sync da Cena ${sc.scene_number} copiado! Cole no Google Flow (com a Foto-Âncora em Ingredients) e baixe o MP4 — capturo automaticamente!`
         : `Prompt da Cena ${sc.scene_number} copiado e ${cfg.label} aberto! Cole (Ctrl+V) e baixe o clipe/foto — capturo automaticamente!`
@@ -1618,6 +1646,15 @@ export default function AIVideoCreatorPage({
                         Baixar Colab GPU Grátis (.ipynb)
                       </a>
                       <a
+                        href="https://phai.phanthy.com/console"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 underline font-semibold"
+                        title="Console oficial Phai-M1 (4Paradigm · vídeo 9:16 com áudio sincronizado)"
+                      >
+                        Phai-M1 <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <a
                         href="https://labs.google/fx/tools/flow"
                         target="_blank"
                         rel="noreferrer"
@@ -1673,11 +1710,13 @@ export default function AIVideoCreatorPage({
                         onChange={(e) => setImageEngine(e.target.value)}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
                       >
-                        <option value="wan_free_cascade">🚀 Vídeo Real IA Grátis (Wan 2.2 / LTX + 3D Parallax) · Recomendado</option>
+                        <option value="phai_m1">🌊 Phai-M1 · Vídeo + Áudio Nativo (API Grátis MyRikko · 5–20s 9:16)</option>
+                        <option value="phai_m1_i2v">🌊 Phai-M1 Image-to-Video (Foto → Vídeo Real + Áudio Nativo)</option>
+                        <option value="wan_free_cascade">🚀 Vídeo Real IA Grátis (Colab / Phai-M1 / Wan 2.2 + 3D Parallax)</option>
                         <option value="parallax_3d">✨ Motor 3D Parallax + Atmosfera (Ilimitado Local · Rápido)</option>
                         <option value="colab_gpu">🔥 Meu Colab GPU Grátis (LTX-Video / Wan 2.2 · Notebook 1-Clique)</option>
                         <option value="auto">⚡ Auto Inteligente (melhor motor grátis/configurado + 3D)</option>
-                        <option value="flow_local">🎬 Meus Clipes MP4/Fotos (Flow / Dreamina / PixVerse / Kling · 0% API)</option>
+                        <option value="flow_local">🎬 Meus Clipes MP4/Fotos (Flow / Phai-M1 / Dreamina / Kling · 0% API)</option>
                         <option value="cf_flux">⚡ Cloudflare FLUX.1-schnell (GRÁTIS 10k/dia · ~3s · sem cartão)</option>
                         <option value="hf_flux">⚡ HuggingFace Multi-FLUX (Chave grátis · ~15s · sem cartão)</option>
                         <option value="together_flux">⚡ Together AI FLUX.1-schnell (Ultra-rápido ~2s)</option>
@@ -1716,10 +1755,26 @@ export default function AIVideoCreatorPage({
                     </div>
                   </div>
 
+                  {(imageEngine === 'phai_m1' || imageEngine === 'phai_m1_i2v') && (
+                    <div className="rounded-lg bg-cyan-950/35 border border-cyan-500/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-cyan-100">
+                      <span>
+                        🌊 <strong>Phai-M1 (4Paradigm · LTX-2.5 22B na nuvem):</strong> gera vídeo real 9:16 (5–20s) + áudio nativo. Salve sua chave grátis da MyRikko em <strong>Configurações → IA</strong> — ou use o botão <strong>🌊 Phai-M1</strong> em cada cena para gerar direto no console web!
+                      </span>
+                      <a
+                        href="https://myrikko.ai/models/phanthy/phai-m1"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold shrink-0"
+                      >
+                        Pegar API Key Grátis ↗
+                      </a>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-3.5 text-xs text-zinc-300 pt-1">
                     <label
                       className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-200"
-                      title="Quando você sobe clipes MP4 gerados no Google Flow / Veo 3, preserva a voz humana + lip-sync original do vídeo em vez de substituir por Voz IA!"
+                      title="Preserva a voz/áudio nativo dos clipes gerados no Google Flow / Veo 3 ou Phai-M1 em vez de substituir por Voz IA!"
                     >
                       <input
                         type="checkbox"
@@ -1727,7 +1782,7 @@ export default function AIVideoCreatorPage({
                         onChange={(e) => setUseClipAudio(e.target.checked)}
                         className="accent-[#FF5A36]"
                       />
-                      Voz original dos clipes Flow/Veo 3 (Lip-Sync)
+                      Voz/áudio original dos clipes (Flow / Veo 3 / Phai-M1)
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -2062,6 +2117,14 @@ export default function AIVideoCreatorPage({
                                         title="Copia o prompt, abre o Google Flow PRO e captura o MP4 automaticamente ao baixar!"
                                       >
                                         🎬 Flow
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => launchSceneWebAi(ch, sc, 'phai')}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-[10px] font-semibold cursor-pointer"
+                                        title="Copia o prompt otimizado Phai-M1 (LTX-2.5 + áudio nativo), abre o console Phai-M1 e captura o MP4 automaticamente ao baixar!"
+                                      >
+                                        🌊 Phai-M1
                                       </button>
                                       <button
                                         type="button"

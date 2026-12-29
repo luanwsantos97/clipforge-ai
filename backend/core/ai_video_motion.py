@@ -9,17 +9,22 @@ Arquitetura em Cascata (100% Grátis):
 from __future__ import annotations
 
 import base64
+import io
 import math
+import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 import numpy as np
 from PIL import Image, ImageFilter
 
 from backend.core.composer import OUT_H, OUT_W
+
+PHAI_DEFAULT_BASE_URL = "https://myrikko.ai/api/v3"
 
 # Spaces públicos oficiais com GPU ZeroGPU gratuita no Hugging Face (ordem de preferência)
 DEFAULT_HF_VIDEO_SPACES: list[dict[str, str]] = [
@@ -209,6 +214,234 @@ def try_hf_zerogpu_video(
     return False, last_err
 
 
+def _encode_first_frame_data_uri(image_path: Path, max_side: int = 1280) -> str:
+    """Converte imagem local em JPEG otimizado (data:image/jpeg;base64,...) compatível com Phai-M1 first_frame."""
+    im = Image.open(image_path).convert("RGB")
+    w, h = im.size
+    if max(w, h) > max_side:
+        scale = max_side / float(max(w, h))
+        im = im.resize((max(64, int(round(w * scale))), max(64, int(round(h * scale)))), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=90, optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def build_phai_m1_prompt(
+    scene_prompt: str,
+    narration: str = "",
+    character_bible: str = "",
+    visual_style: str = "cinematic",
+    include_dialogue: bool = False,
+    language: str = "pt",
+) -> str:
+    """Formata prompt seguindo o guia oficial da Phai-M1 (LTX-2.5):
+    começa pela ação/enquadramento, evita frases negativas ('no text/no subtitles') e descreve áudio natural."""
+    raw = re.sub(r"\s+", " ", (scene_prompt or "").strip())
+    # Remove negativas que a doc oficial do Phai-M1 pede explicitamente para omitir
+    raw = re.sub(
+        r",?\s*\b(?:strictly\s+)?no\s+(?:on-screen\s+)?(?:text|subtitles|captions|watermark|watermarks|dialogue|background music|overlays)\b\.?",
+        "",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    raw = re.sub(r"\s*,\s*,+", ", ", raw).strip(" ,.")
+
+    bible = re.sub(r"\s+", " ", (character_bible or "").strip())
+    if len(bible) > 160:
+        bible = bible[:160].rsplit(" ", 1)[0].rstrip(",.;:")
+
+    parts: list[str] = []
+    if raw:
+        parts.append(raw)
+    if bible and bible.lower() not in raw.lower():
+        parts.append(f"Main subject and setting: {bible}")
+
+    if visual_style == "retro_vlog_golden":
+        parts.append("Shot on handheld camera in warm late-afternoon golden-hour natural sunlight with shallow depth of field and lifelike skin textures")
+    elif visual_style == "vhs_90s":
+        parts.append("Warm 1990s analog film lighting, gentle nostalgic color warmth, authentic everyday details")
+    elif visual_style == "anime":
+        parts.append("Expressive cinematic 2D anime animation with vivid lighting and smooth motion")
+    elif visual_style == "pixar_3d":
+        parts.append("Expressive stylized 3D CG animation with warm volumetric lighting and rich textures")
+    elif visual_style == "paradise_4k":
+        parts.append("Smooth aerial cinematic camera glide over crystal-clear turquoise water in golden sunlight")
+
+    narr_clean = re.sub(r"\s+", " ", (narration or "").strip()).replace('"', "'")
+    lang_spoken = {
+        "pt": "natural Brazilian Portuguese",
+        "en": "natural American English",
+        "es": "natural Latin American Spanish",
+    }.get(language, "natural Brazilian Portuguese")
+
+    if include_dialogue and narr_clean:
+        parts.append(f'Clear synchronized speech in {lang_spoken}: "{narr_clean}", with subtle realistic ambient sound matching the environment')
+    else:
+        parts.append("Smooth continuous cinematic motion with natural realistic ambient stereo sound matching the scene")
+
+    return ". ".join(p.strip(". ") for p in parts if p.strip()) + "."
+
+
+def _extract_phai_video_url(data: dict[str, Any], base_url: str) -> str:
+    """Extrai a URL do MP4 final da resposta do task da Phai-M1 (MyRikko / console Ark)."""
+    if not isinstance(data, dict):
+        return ""
+    cands = [
+        (data.get("content") or {}).get("video_url") if isinstance(data.get("content"), dict) else None,
+        data.get("video_url"),
+        data.get("url"),
+        data.get("archive_url"),
+        (data.get("output") or {}).get("video_url") if isinstance(data.get("output"), dict) else None,
+        (data.get("result") or {}).get("video_url") if isinstance(data.get("result"), dict) else None,
+    ]
+    for raw in cands:
+        if isinstance(raw, str) and raw.strip():
+            u = raw.strip()
+            if u.startswith(("http://", "https://")):
+                return u
+            if u.startswith("/"):
+                m = re.match(r"^(https?://[^/]+)", base_url.strip())
+                if m:
+                    return f"{m.group(1)}{u}"
+    return ""
+
+
+def try_phai_m1_video_api(
+    prompt: str,
+    api_key: str,
+    out_mp4: Path,
+    duration_sec: int = 5,
+    resolution: str = "720p",
+    ratio: str = "9:16",
+    seed: int | None = None,
+    first_frame_path: Path | None = None,
+    base_url: str = PHAI_DEFAULT_BASE_URL,
+    on_status: Callable[[str], None] | None = None,
+    poll_interval_sec: float = 3.0,
+    max_wait_sec: int = 300,
+) -> tuple[bool, str]:
+    """Gera vídeo real (5–20s, 9:16) com ÁUDIO NATIVO sincronizado via API oficial Phai-M1 (4Paradigm / MyRikko)."""
+    key = (api_key or "").strip()
+    if not key:
+        return (
+            False,
+            "Chave API Phai-M1 (MyRikko) não configurada. Pegue sua chave grátis em https://myrikko.ai/models/phanthy/phai-m1 e salve em Configurações → IA!",
+        )
+
+    base = (base_url or PHAI_DEFAULT_BASE_URL).strip().rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        base = PHAI_DEFAULT_BASE_URL
+    tasks_url = base if base.endswith("/contents/generations/tasks") else f"{base}/contents/generations/tasks"
+
+    res_val = resolution if resolution in ("480p", "720p", "1080p") else "720p"
+    ratio_val = ratio if ratio in ("9:16", "16:9", "1:1", "3:4", "4:3") else "9:16"
+    dur_val = max(5, min(20, int(round(float(duration_sec or 5)))))
+
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {key}" if not key.lower().startswith("bearer ") else key,
+    }
+
+    content: list[dict[str, Any]] = [{"type": "text", "text": str(prompt or "A cinematic scene")[:1800]}]
+    has_first_frame = False
+    if first_frame_path and first_frame_path.exists():
+        try:
+            data_uri = _encode_first_frame_data_uri(first_frame_path)
+            content.append({"type": "image_url", "role": "first_frame", "image_url": {"url": data_uri}})
+            has_first_frame = True
+        except Exception:
+            has_first_frame = False
+
+    payload: dict[str, Any] = {
+        "model": "phai-m1",
+        "content": content,
+        "resolution": res_val,
+        "ratio": ratio_val,
+        "duration": dur_val,
+    }
+    if seed is not None:
+        payload["seed"] = int(seed)
+
+    try:
+        if on_status:
+            on_status(f"Phai-M1: enviando tarefa ({dur_val}s · {res_val} {ratio_val})...")
+        r = httpx.post(tasks_url, headers=headers, json=payload, timeout=45.0, follow_redirects=True)
+        # Se a API rejeitar data URI no first_frame com 400, tenta automaticamente em Text-to-Video puro!
+        if r.status_code == 400 and has_first_frame:
+            payload_t2v = dict(payload)
+            payload_t2v["content"] = [content[0]]
+            r = httpx.post(tasks_url, headers=headers, json=payload_t2v, timeout=45.0, follow_redirects=True)
+
+        if r.status_code in (401, 403):
+            return False, "Phai-M1 (401/403): chave API inválida ou expirada. Verifique em Configurações → IA (https://myrikko.ai/models/phanthy/phai-m1)."
+        if r.status_code >= 400:
+            return False, f"Phai-M1 HTTP {r.status_code}: {(r.text or '')[:180]}"
+
+        created = r.json() if r.content else {}
+        task_id = str(created.get("id") or created.get("task_id") or "").strip()
+        if not task_id:
+            # Alguns proxies retornam o vídeo pronto diretamente
+            direct_url = _extract_phai_video_url(created, base)
+            if not direct_url:
+                return False, f"Phai-M1 não retornou task id: {str(created)[:150]}"
+            video_url = direct_url
+        else:
+            video_url = ""
+            started = time.monotonic()
+            stage_labels = {
+                "waiting": "na fila (aguardando GPU)",
+                "stage_1": "gerando movimento e cena (etapa 1/2)",
+                "stage_2": "refinando detalhes e áudio (etapa 2/2)",
+                "decode": "finalizando MP4 + áudio",
+            }
+            while (time.monotonic() - started) < max(10, int(max_wait_sec)):
+                time.sleep(max(0.05, float(poll_interval_sec)))
+                pr = httpx.get(f"{tasks_url}/{task_id}", headers={"Authorization": headers["Authorization"]}, timeout=30.0, follow_redirects=True)
+                if pr.status_code in (502, 503, 504):
+                    continue
+                if pr.status_code >= 400:
+                    return False, f"Phai-M1 status HTTP {pr.status_code}: {(pr.text or '')[:150]}"
+                job = pr.json() if pr.content else {}
+                st = str(job.get("status") or "").lower()
+                if st in ("succeeded", "completed", "done"):
+                    video_url = _extract_phai_video_url(job, base)
+                    if not video_url:
+                        return False, "Phai-M1 concluiu a tarefa, mas não retornou video_url."
+                    break
+                if st in ("failed", "error", "cancelled", "canceled"):
+                    err_obj = job.get("error")
+                    err_msg = err_obj.get("message") if isinstance(err_obj, dict) else str(err_obj or "falha desconhecida")
+                    return False, f"Phai-M1 falhou: {str(err_msg)[:160]}"
+                if on_status:
+                    stage = str((job.get("metadata") or {}).get("stage") or "").lower()
+                    lbl = stage_labels.get(stage) or (st or "processando")
+                    elapsed = int(time.monotonic() - started)
+                    on_status(f"Phai-M1 ({elapsed}s): {lbl}...")
+
+            if not video_url:
+                return False, f"Phai-M1 expirou após {int(max_wait_sec)}s aguardando geração."
+
+        # Download do MP4 final (com retry para 502/503 transitórios)
+        if on_status:
+            on_status("Phai-M1: baixando vídeo MP4 + áudio nativo...")
+        last_dl_err = ""
+        for attempt in range(3):
+            if attempt:
+                time.sleep(1.5 * attempt)
+            dl = httpx.get(video_url, timeout=90.0, follow_redirects=True)
+            if dl.status_code == 200 and len(dl.content) > 10_000:
+                out_mp4.parent.mkdir(parents=True, exist_ok=True)
+                out_mp4.write_bytes(dl.content)
+                return True, ""
+            last_dl_err = f"HTTP {dl.status_code} ({len(dl.content)} bytes)"
+            if dl.status_code not in (502, 503, 504):
+                break
+        return False, f"Phai-M1 gerou o vídeo mas o download falhou ({last_dl_err})."
+    except Exception as exc:
+        return False, f"Phai-M1 erro de conexão: {str(exc)[:140]}"
+
+
 def try_free_cloud_video_cascade(
     prompt: str,
     image_path: Path | None,
@@ -218,8 +451,11 @@ def try_free_cloud_video_cascade(
     seed: int = 42,
     colab_only: bool = False,
 ) -> tuple[bool, str, str]:
-    """Cascata gratuita de Vídeo Real IA: Colab GPU Próprio -> Hugging Face ZeroGPU (Wan 2.2 / LTX)."""
+    """Cascata gratuita de Vídeo Real IA: Colab GPU Próprio -> Phai-M1 (MyRikko API Grátis) -> Hugging Face ZeroGPU (Wan 2.2 / LTX)."""
     colab_url = str(ai_cfg.get("colab_video_url") or "").strip()
+    phai_key = str(ai_cfg.get("phai_api_key") or "").strip()
+    phai_base = str(ai_cfg.get("phai_base_url") or PHAI_DEFAULT_BASE_URL).strip()
+    phai_res = str(ai_cfg.get("phai_resolution") or "720p").strip()
     hf_token = str(ai_cfg.get("hf_api_key") or "").strip()
     hf_space = str(ai_cfg.get("hf_video_space") or "").strip()
 
@@ -242,6 +478,22 @@ def try_free_cloud_video_cascade(
             "",
             "Cole a URL do seu Notebook Colab GPU em Configurações → IA (ou baixe o notebook 1-clique lá).",
         )
+
+    if not colab_only and phai_key:
+        ok, err = try_phai_m1_video_api(
+            prompt=build_phai_m1_prompt(prompt),
+            api_key=phai_key,
+            out_mp4=out_mp4,
+            duration_sec=max(5, min(20, int(round(duration_sec or 5)))),
+            resolution=phai_res,
+            ratio="9:16",
+            seed=seed,
+            first_frame_path=image_path,
+            base_url=phai_base,
+        )
+        if ok:
+            return True, "phai_m1", ""
+        errors.append(err)
 
     if not colab_only:
         ok, err = try_hf_zerogpu_video(

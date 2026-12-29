@@ -2768,14 +2768,83 @@ def render_series_chapter(
         custom_vid_name = sc.get("custom_video_file")
         custom_vid_path = (assets_dir / Path(str(custom_vid_name)).name) if custom_vid_name else None
         has_custom_vid = bool(custom_vid_path and custom_vid_path.exists())
-        keep_native_audio = bool(use_clip_audio and has_custom_vid and _probe_has_audio(custom_vid_path))
+
+        sc_mp4 = assets_dir / f"sc_{idx}.mp4"
+        raw_png = assets_dir / f"sc_{idx}_raw.png"
+        meta_path = assets_dir / f"sc_{idx}_meta.json"
+        sc_prompt_raw = str(sc.get("image_prompt") or sc.get("narration") or "")
+        full_scene_prompt = _build_scene_prompt(sc_prompt_raw, str(series.get("character_bible") or ""), visual_style, idx)
+        prompt_hash = hashlib.sha256(f"{req_eng}|{visual_style}|{full_scene_prompt}".encode("utf-8")).hexdigest()[:12]
+
+        cached_meta: dict[str, Any] = {}
+        if meta_path.exists():
+            try:
+                cached_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                cached_meta = {}
+
+        # Se o motor escolhido for Phai-M1 com preservação de áudio nativo (sem upload manual prévio),
+        # gera o vídeo MP4 + áudio sincronizado ANTES do TTS para preservar a voz/SFX nativos da Phai-M1!
+        phai_pregen_vid: Path | None = None
+        if req_eng == "phai_m1" and use_clip_audio and not has_custom_vid:
+            from backend.core.ai_video_motion import PHAI_DEFAULT_BASE_URL, build_phai_m1_prompt, try_phai_m1_video_api
+
+            vid_raw = assets_dir / f"sc_{idx}_vid.mp4"
+            can_reuse_phai = (
+                not force_regenerate_images
+                and vid_raw.exists()
+                and cached_meta.get("is_video") is True
+                and cached_meta.get("requested_engine") == req_eng
+                and cached_meta.get("prompt_hash") == prompt_hash
+            )
+            if can_reuse_phai:
+                phai_pregen_vid = vid_raw
+            else:
+                scene_seed = (series_seed + int(chapter_number) * 1009 + idx * 97) % 9_999_999
+                narr_txt = str(sc.get("narration") or "")
+                words_cnt = len([w for w in narr_txt.split() if w.strip()])
+                if total_sc == 1:
+                    phai_dur = max(5, min(20, int(series.get("target_duration") or max(5, round(words_cnt / 2.1) + 1))))
+                else:
+                    phai_dur = max(5, min(15, int(round(words_cnt / 2.2) + 1)))
+                phai_prompt = build_phai_m1_prompt(
+                    scene_prompt=sc_prompt_raw,
+                    narration=narr_txt,
+                    character_bible=str(series.get("character_bible") or ""),
+                    visual_style=visual_style,
+                    include_dialogue=bool(narr_txt.strip()),
+                    language=str(series.get("language") or "pt"),
+                )
+                ok_ph, err_ph = try_phai_m1_video_api(
+                    prompt=phai_prompt,
+                    api_key=str(ai_cfg.get("phai_api_key") or ""),
+                    out_mp4=vid_raw,
+                    duration_sec=phai_dur,
+                    resolution=str(ai_cfg.get("phai_resolution") or "720p"),
+                    ratio="9:16",
+                    seed=scene_seed,
+                    first_frame_path=raw_png if (sc.get("custom_image_imported") and raw_png.exists()) else None,
+                    base_url=str(ai_cfg.get("phai_base_url") or PHAI_DEFAULT_BASE_URL),
+                    on_status=(lambda st_msg, _pb=pct_base, _i=idx: on_progress(_pb + 25.0 / total_sc, f"Cap. {chapter_number} · Cena {_i}/{total_sc}: {st_msg}")) if on_progress else None,
+                )
+                if not ok_ph or not vid_raw.exists():
+                    raise RuntimeError(err_ph)
+                meta_path.write_text(
+                    json.dumps({"requested_engine": req_eng, "actual_engine": "phai_m1_audio", "prompt_hash": prompt_hash, "is_video": True}),
+                    encoding="utf-8",
+                )
+                phai_pregen_vid = vid_raw
+
+        native_src_vid = custom_vid_path if has_custom_vid else phai_pregen_vid
+        keep_native_audio = bool(use_clip_audio and native_src_vid and native_src_vid.exists() and _probe_has_audio(native_src_vid))
 
         sc_wav = assets_dir / f"sc_{idx}_voice.wav"
         if keep_native_audio:
             native_audio_used_any = True
             if on_progress:
-                on_progress(pct_base + 4.0, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: preservando áudio lip-sync original do clipe Flow/Veo 3...")
-            native_dur = max(1.0, _probe_audio_duration(custom_vid_path, fallback=4.0))
+                lbl_nat = "Phai-M1 (áudio nativo)" if phai_pregen_vid is not None else "clipe Flow/Veo 3"
+                on_progress(pct_base + 4.0, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: preservando áudio original ({lbl_nat})...")
+            native_dur = max(1.0, _probe_audio_duration(native_src_vid, fallback=5.0))
             if xfade_dur > 0.0 and idx < total_sc and native_dur > (xfade_dur + 1.0):
                 scene_dur = round(native_dur - xfade_dur, 3)
                 scene_vid_dur = round(native_dur, 3)
@@ -2785,7 +2854,7 @@ def render_series_chapter(
             subprocess.run(
                 [
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", str(custom_vid_path),
+                    "-i", str(native_src_vid),
                     "-vn",
                     "-af", f"aresample=48000,apad,atrim=0:{scene_dur:.3f}",
                     "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
@@ -2851,20 +2920,6 @@ def render_series_chapter(
                 seg_counter += 1
 
         # 2. Visual 9:16 ÚNICO da cena (com cache inteligente por motor+prompt e proteção anti-duplicata!)
-        sc_mp4 = assets_dir / f"sc_{idx}.mp4"
-        raw_png = assets_dir / f"sc_{idx}_raw.png"
-        meta_path = assets_dir / f"sc_{idx}_meta.json"
-        sc_prompt_raw = str(sc.get("image_prompt") or sc.get("narration") or "")
-        full_scene_prompt = _build_scene_prompt(sc_prompt_raw, str(series.get("character_bible") or ""), visual_style, idx)
-        prompt_hash = hashlib.sha256(f"{req_eng}|{visual_style}|{full_scene_prompt}".encode("utf-8")).hexdigest()[:12]
-
-        cached_meta: dict[str, Any] = {}
-        if meta_path.exists():
-            try:
-                cached_meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                cached_meta = {}
-
         video_clip_src: Path | None = None
         eng_used = ""
 
@@ -2873,11 +2928,14 @@ def render_series_chapter(
                 on_progress(pct_base + 45.0 / total_sc, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: usando clipe Flow/MP4 enviado...")
             video_clip_src = custom_vid_path
             eng_used = "flow_upload"
-        elif sc.get("custom_image_imported") and raw_png.exists():
+        elif phai_pregen_vid is not None and phai_pregen_vid.exists():
+            video_clip_src = phai_pregen_vid
+            eng_used = "phai_m1_audio" if keep_native_audio else "phai_m1"
+        elif sc.get("custom_image_imported") and raw_png.exists() and req_eng != "phai_m1_i2v":
             if on_progress:
                 on_progress(pct_base + 45.0 / total_sc, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: usando imagem importada (Nano Banana / Flow PRO)...")
             eng_used = "pro_image_upload"
-        elif req_eng in ("veo", "fal_video", "pexels_video", "pixabay_video") or (
+        elif req_eng in ("phai_m1", "veo", "fal_video", "pexels_video", "pixabay_video") or (
             req_eng == "auto" and not ai_cfg.get("fal_api_key") and not ai_cfg.get("hf_api_key") and (radar_cfg.get("pexels_api_key") or radar_cfg.get("pixabay_api_key"))
         ):
             # Motores de VÍDEO REAL EM MOVIMENTO (MP4)
@@ -2894,7 +2952,35 @@ def render_series_chapter(
                 eng_used = str(cached_meta.get("actual_engine") or req_eng)
             else:
                 scene_seed = (series_seed + int(chapter_number) * 1009 + idx * 97) % 9_999_999
-                if req_eng == "veo":
+                if req_eng == "phai_m1":
+                    from backend.core.ai_video_motion import PHAI_DEFAULT_BASE_URL, build_phai_m1_prompt, try_phai_m1_video_api
+
+                    phai_prompt = build_phai_m1_prompt(
+                        scene_prompt=sc_prompt_raw,
+                        narration=str(sc.get("narration") or ""),
+                        character_bible=str(series.get("character_bible") or ""),
+                        visual_style=visual_style,
+                        include_dialogue=False,
+                        language=str(series.get("language") or "pt"),
+                    )
+                    ok, err = try_phai_m1_video_api(
+                        prompt=phai_prompt,
+                        api_key=str(ai_cfg.get("phai_api_key") or ""),
+                        out_mp4=vid_raw,
+                        duration_sec=max(5, min(20, int(round(scene_vid_dur)))),
+                        resolution=str(ai_cfg.get("phai_resolution") or "720p"),
+                        ratio="9:16",
+                        seed=scene_seed,
+                        first_frame_path=raw_png if (sc.get("custom_image_imported") and raw_png.exists()) else None,
+                        base_url=str(ai_cfg.get("phai_base_url") or PHAI_DEFAULT_BASE_URL),
+                        on_status=(lambda st_msg, _pb=pct_base, _i=idx: on_progress(_pb + 25.0 / total_sc, f"Cap. {chapter_number} · Cena {_i}/{total_sc}: {st_msg}")) if on_progress else None,
+                    )
+                    if ok:
+                        video_clip_src = vid_raw
+                        eng_used = "phai_m1"
+                    else:
+                        raise RuntimeError(err)
+                elif req_eng == "veo":
                     if on_progress:
                         on_progress(pct_base + 25.0 / total_sc, f"Cap. {chapter_number} · Cena {idx}/{total_sc}: gerando vídeo real no Google Veo 2...")
                     ok, err = _try_google_veo_video(full_scene_prompt, str(ai_cfg.get("gemini_api_key") or ""), vid_raw)
@@ -2959,10 +3045,10 @@ def render_series_chapter(
             sc["visual_engine"] = eng_used
             sc["has_preview"] = raw_png.exists()
         else:
-            # Motores de IMAGEM IA / Cascata Wan 2.2-LTX + Motor 3D Parallax Local
-            img_eng_for_frame = "auto" if req_eng in ("wan_free_cascade", "colab_gpu", "parallax_3d") else req_eng
+            # Motores de IMAGEM IA / Cascata Wan 2.2-LTX + Phai-M1 Image-to-Video + Motor 3D Parallax Local
+            img_eng_for_frame = "auto" if req_eng in ("wan_free_cascade", "colab_gpu", "parallax_3d", "phai_m1_i2v") else req_eng
             can_reuse_img = (
-                (eng_used == "pro_image_upload" and raw_png.exists())
+                ((eng_used == "pro_image_upload" or sc.get("custom_image_imported")) and raw_png.exists())
                 or (
                     not force_regenerate_images
                     and raw_png.exists()
@@ -3045,9 +3131,42 @@ def render_series_chapter(
             if idx == 1 and raw_png.exists() and eng_used not in ("cinematic_card",):
                 first_scene_ref_png = raw_png
 
-            # Cascata Gratuita de Vídeo Real IA (Colab GPU -> Hugging Face ZeroGPU Wan 2.2 / LTX-Video)
+            # Phai-M1 Image-to-Video (usa o quadro-chave gerado ou foto importada como first_frame)
             cloud_video_done = False
-            if req_eng in ("wan_free_cascade", "colab_gpu") and "cloud_video" not in skip_providers and raw_png.exists():
+            if req_eng == "phai_m1_i2v" and raw_png.exists():
+                from backend.core.ai_video_motion import PHAI_DEFAULT_BASE_URL, build_phai_m1_prompt, try_phai_m1_video_api
+
+                vid_raw = assets_dir / f"sc_{idx}_phai_i2v.mp4"
+                scene_seed = (series_seed + int(chapter_number) * 1009 + idx * 97) % 9_999_999
+                phai_prompt = build_phai_m1_prompt(
+                    scene_prompt=sc_prompt_raw,
+                    narration=str(sc.get("narration") or ""),
+                    character_bible=str(series.get("character_bible") or ""),
+                    visual_style=visual_style,
+                    include_dialogue=False,
+                    language=str(series.get("language") or "pt"),
+                )
+                ok_ph, err_ph = try_phai_m1_video_api(
+                    prompt=phai_prompt,
+                    api_key=str(ai_cfg.get("phai_api_key") or ""),
+                    out_mp4=vid_raw,
+                    duration_sec=max(5, min(20, int(round(scene_vid_dur)))),
+                    resolution=str(ai_cfg.get("phai_resolution") or "720p"),
+                    ratio="9:16",
+                    seed=scene_seed,
+                    first_frame_path=raw_png,
+                    base_url=str(ai_cfg.get("phai_base_url") or PHAI_DEFAULT_BASE_URL),
+                    on_status=(lambda st_msg, _pb=pct_base, _i=idx: on_progress(_pb + 42.0 / total_sc, f"Cap. {chapter_number} · Cena {_i}/{total_sc}: {st_msg}")) if on_progress else None,
+                )
+                if ok_ph and vid_raw.exists():
+                    _fit_uploaded_video_scene(vid_raw, scene_vid_dur, sc_mp4, ffmpeg, visual_style=visual_style)
+                    eng_used = "phai_m1_i2v"
+                    cloud_video_done = True
+                else:
+                    raise RuntimeError(err_ph)
+
+            # Cascata Gratuita de Vídeo Real IA (Colab GPU -> Phai-M1 -> Hugging Face ZeroGPU Wan 2.2 / LTX-Video)
+            if not cloud_video_done and req_eng in ("wan_free_cascade", "colab_gpu") and "cloud_video" not in skip_providers and raw_png.exists():
                 from backend.core.ai_video_motion import try_free_cloud_video_cascade
 
                 vid_raw = assets_dir / f"sc_{idx}_cloud_vid.mp4"

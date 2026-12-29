@@ -1576,7 +1576,9 @@ export default function AutomationsPage({ settings, activeProfile, notify, onGoP
                     onChange={(e) => setCfg('image_engine', e.target.value)}
                     className="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                   >
-                    <option value="wan_free_cascade">🚀 Vídeo Real IA Grátis (Wan 2.2 / LTX + 3D Parallax)</option>
+                    <option value="phai_m1">🎬 Phai-M1 · Vídeo + Áudio Nativo (API Grátis MyRikko · 5–20s)</option>
+                    <option value="phai_m1_i2v">🎬 Phai-M1 Image-to-Video (Foto → Vídeo Real + Áudio)</option>
+                    <option value="wan_free_cascade">🚀 Vídeo Real IA Grátis (Colab / Phai-M1 / Wan 2.2 + 3D Parallax)</option>
                     <option value="parallax_3d">✨ Motor 3D Parallax + Atmosfera (Ilimitado Local)</option>
                     <option value="colab_gpu">🔥 Meu Colab GPU Grátis (LTX-Video / Wan 2.2)</option>
                     <option value="auto">⚡ Auto Inteligente + 3D Parallax</option>

@@ -110,6 +110,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "replicate_api_token": "",
         "colab_video_url": "",
         "hf_video_space": "",
+        "phai_api_key": "",
+        "phai_base_url": "https://myrikko.ai/api/v3",
+        "phai_resolution": "720p",
     },
     "transcription": {
         "provider": "local_whisper",  # local_whisper | groq_whisper | openai_whisper | gemini_audio
