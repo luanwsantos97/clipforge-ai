@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Cpu, Mic, Save, PlugZap, RefreshCw, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Cpu, Mic, Save, PlugZap, RefreshCw, Loader2, CheckCircle2, AlertCircle, BookOpen } from 'lucide-react'
 import { api } from '../api/client'
+import PhaiGuideModal from '../components/PhaiGuideModal'
 
 const AI_PROVIDERS = [
   { id: 'ollama', name: 'Ollama (Local)', desc: '100% gratuito e privado no seu PC' },
@@ -19,6 +20,7 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [showPhaiGuide, setShowPhaiGuide] = useState(false)
 
   const fetchOllama = async (url) => {
     try {
@@ -439,7 +441,16 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
                 <label className="text-xs font-bold text-[#F4F1EA]">
                   🎬 Phai-M1 · Vídeo Real 9:16 + Áudio Nativo (4Paradigm / Phanthy · API Grátis MyRikko)
                 </label>
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPhaiGuide(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-[#FF5A36]/50 text-[#F4F1EA] text-[11px] font-bold cursor-pointer"
+                    title="Abrir passo a passo ilustrado com capturas reais de tela"
+                  >
+                    <BookOpen className="w-3 h-3 text-[#FF5A36]" />
+                    Guia com Imagens
+                  </button>
                   <a
                     href="https://myrikko.ai/models/phanthy/phai-m1"
                     target="_blank"
@@ -643,6 +654,7 @@ export default function AIProvidersPage({ settings, onSettingsUpdated, notify })
           </button>
         </div>
       </div>
+      <PhaiGuideModal open={showPhaiGuide} onClose={() => setShowPhaiGuide(false)} />
     </div>
   )
 }

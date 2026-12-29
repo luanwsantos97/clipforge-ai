@@ -29,6 +29,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import PageGuideBanner from '../components/PageGuideBanner'
+import PhaiGuideModal from '../components/PhaiGuideModal'
 
 // Fallback embutido para a tela nunca ficar vazia mesmo antes do servidor recarregar
 const FALLBACK_PRESETS = {
@@ -150,6 +151,7 @@ export default function AIVideoCreatorPage({
   const [useClipAudio, setUseClipAudio] = useState(false)
   const [transitionMode, setTransitionMode] = useState('xfade') // 'xfade' | 'hard_cut'
   const [renderStatus, setRenderStatus] = useState(null)
+  const [showPhaiGuide, setShowPhaiGuide] = useState(false)
 
   const syncRenderDefaultsForSeries = (ser) => {
     if (!ser) return
@@ -1760,14 +1762,24 @@ export default function AIVideoCreatorPage({
                       <span>
                         🌊 <strong>Phai-M1 (4Paradigm · LTX-2.5 22B na nuvem):</strong> gera vídeo real 9:16 (5–20s) + áudio nativo. Salve sua chave grátis da MyRikko em <strong>Configurações → IA</strong> — ou use o botão <strong>🌊 Phai-M1</strong> em cada cena para gerar direto no console web!
                       </span>
-                      <a
-                        href="https://myrikko.ai/models/phanthy/phai-m1"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold shrink-0"
-                      >
-                        Pegar API Key Grátis ↗
-                      </a>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setShowPhaiGuide(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-cyan-500/45 text-cyan-100 text-[10px] font-bold cursor-pointer"
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          Guia com Imagens
+                        </button>
+                        <a
+                          href="https://myrikko.ai/models/phanthy/phai-m1"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                        >
+                          Pegar API Key Grátis ↗
+                        </a>
+                      </div>
                     </div>
                   )}
 
@@ -2290,6 +2302,7 @@ export default function AIVideoCreatorPage({
           )}
         </div>
       </div>
+      <PhaiGuideModal open={showPhaiGuide} onClose={() => setShowPhaiGuide(false)} />
     </div>
   )
 }
