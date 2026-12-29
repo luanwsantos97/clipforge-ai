@@ -14,6 +14,7 @@ from backend.core.publisher import (
     discover_meta_accounts,
     execute_publish_job,
     extend_meta_token,
+    inspect_meta_token,
     load_jobs,
     sync_due_meta_scheduled_jobs,
     test_social_connection,
@@ -174,4 +175,13 @@ def extend_meta(body: dict[str, Any]) -> dict[str, Any]:
         app_secret=str(body.get("app_secret") or ""),
         short_token=str(body.get("access_token") or ""),
         fb_page_id=str(body.get("fb_page_id") or ""),
+    )
+
+
+@router.post("/inspect-meta-token")
+def inspect_meta(body: dict[str, Any]) -> dict[str, Any]:
+    return inspect_meta_token(
+        access_token=str(body.get("access_token") or ""),
+        app_id=str(body.get("app_id") or ""),
+        app_secret=str(body.get("app_secret") or ""),
     )

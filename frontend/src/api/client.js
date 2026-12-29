@@ -260,6 +260,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  inspectMetaToken: (payload) =>
+    request('/api/publish/inspect-meta-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 
   getRadarNiches: () => request('/api/radar/niches'),
   searchRadar: (payload) =>

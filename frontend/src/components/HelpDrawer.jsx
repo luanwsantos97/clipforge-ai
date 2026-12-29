@@ -1,56 +1,79 @@
 import { useState } from 'react'
-import { X, HelpCircle, Search, ArrowRight, Sparkles, BookOpen, ShieldCheck, CheckCircle2 } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import {
+  X,
+  HelpCircle,
+  Search,
+  ArrowRight,
+  Sparkles,
+  BookOpen,
+  ShieldCheck,
+  CheckCircle2,
+  Compass,
+  PlugZap,
+  Command,
+} from 'lucide-react'
 
 const TAB_TIPS = {
   home: {
-    title: 'Painel Inicial',
+    title: 'Painel Studio (Início)',
     summary:
-      'Escolha uma das 4 fábricas de conteúdo (Cortes Longos, Radar Viral, Novelas & Séries IA ou Posts de Imagem) e acompanhe seus vídeos e agendamentos.',
+      'Cole um link na entrada rápida para cortar ou baixar na hora, acompanhe a saúde das conexões da página ativa e acesse seus projetos recentes.',
   },
   clips_factory: {
     title: '1. Cortes de Vídeos Longos',
     summary:
-      'Cole um link do YouTube ou suba um MP4 longo. A IA transcreve, localiza os momentos mais envolventes e gera cortes 9:16 legendados prontos.',
+      'Cole um link do YouTube, busque episódios mais vistos ou suba um MP4 longo. A IA transcreve, localiza os momentos mais envolventes e gera cortes 9:16 legendados prontos.',
   },
   adapt_hub: {
     title: '2. Radar Viral & Vídeos',
     summary:
-      'Descubra vídeos por nicho (incluindo Viagens & Paisagens Paradisíacas ou Modo Seguro Sem Copyright), aplique o Card 9:16 ampliado (Branco ou Preto) e deixe a IA criar textos apelativos automáticos.',
+      'Descubra vídeos em alta por nicho (Viagens, Humor, Religião, Receitas...) com filtro 9:16/16:9, card ampliado branco ou preto sem cortar laterais e texto apelativo IA.',
   },
   ai_series: {
     title: '3. Novelas & Séries com IA',
     summary:
-      'Use prompts prontos ou o Gerador Aleatório Retrô & Vintage (Anos 50 a 2000: costumes, tecnologias, roupas, músicas, aparelhos...) com Voz IA grátis, trilha do tema e captura automática do ChatGPT/Gemini/Flow.',
+      'Use prompts prontos (Novelas, Humor Cartoon BR, Viagens ou Retrô/Vintage Anos 50–2000) com Voz IA grátis, trilha musical por tema e captura automática do Gemini/Flow.',
   },
   image_posts: {
     title: '4. Posts de Imagem (Mundo & Brasil)',
     summary:
-      'Sorteie ou escolha qualquer um dos 195 países (ou os 27 estados do Brasil em PT-BR). O sistema pesquisa fatos reais com fontes e monta o card 4:5 editorial pronto.',
+      'Sorteie ou escolha qualquer um dos 195 países ou os 27 estados do Brasil em PT-BR. O sistema gera curiosidades reais com fontes e card 4:5 pronto para postar.',
+  },
+  downloader: {
+    title: '5. Baixar Vídeos Direto',
+    summary:
+      'Cole links do TikTok, YouTube, Instagram ou Facebook para baixar vídeos limpos de metadados direto na Biblioteca, mantendo 100% da resolução original.',
   },
   gallery: {
     title: 'Biblioteca de Vídeos',
     summary:
-      'Filtre por categoria ou Não Publicados, selecione em massa para agendar ou excluir, troque cor/texto apelativo do card ou clique em "Ler Áudio & Gerar Legendas" em vídeos baixados sem transcrição.',
+      'Organize por categoria, edite o card ou clique em "Legendas" para abrir o Editor estilo YouTube Studio (Whisper large-v3-turbo com waveform interativa) sem cortar nem redimensionar o vídeo.',
   },
   studio: {
     title: 'Estúdio Visual',
     summary:
-      'Apare início/fim, ajuste velocidade, filtros, trilha musical livre, narração Voz IA ou gere legendas faladas pós-download com 1 clique.',
+      'Player fixo à esquerda e 5 abas organizadas à direita (Visual & Ritmo, Áudio & Música, Narração IA, Legendas e Card & Recorte).',
   },
   publish: {
     title: 'Publicar & Agendar',
     summary:
-      'Pré-visualize o vídeo, marque música opcional só nos vídeos desejados, use sua Capa Padrão travada para Instagram Reels e agende direto na nuvem da Meta (Facebook Page).',
+      'Pré-visualize o post, gere legendas virais únicas, marque música opcional por vídeo, use Capa Padrão travável do Instagram e agende direto na nuvem da Meta.',
+  },
+  automations: {
+    title: 'Piloto Automático',
+    summary:
+      'Crie rotinas recorrentes para buscar vídeos, produzir novelas em capítulos ou publicar posts de imagem automaticamente na sua agenda.',
   },
   pages: {
     title: 'Páginas & Conexões',
     summary:
-      'Crie quantas páginas quiser (logo IA, tema branco/preto e Capa Padrão travável do Instagram Reels) e conecte Facebook/Instagram com Token Permanente usando o mesmo App Meta.',
+      'Gerencie múltiplas páginas (cada uma com logo IA e Capa de Reels própria) e conecte Instagram + Facebook com Token Permanente (♾️) pelo Assistente Pro.',
   },
   settings: {
-    title: 'Configurações',
+    title: 'Configurações & IA',
     summary:
-      'Configure provedores de IA, chaves gratuitas de imagem (Cloudflare FLUX / HuggingFace), Fontes do Radar, Legendas Virais e diagnóstico de GPU/cache.',
+      'Configure provedores de IA, Whisper local, Legendas Virais, cookies do YouTube, diagnóstico de GPU e limpeza segura de cache.',
   },
 }
 
@@ -58,69 +81,68 @@ const QUICK_START_STEPS = [
   {
     num: '1',
     title: 'Configure sua IA grátis',
-    desc: 'Em Configurações → IA, cole sua chave grátis do Google Gemini (ou use Ollama local offline).',
+    desc: 'Em Configurações → IA, cole sua chave gratuita do Google Gemini (ou use Ollama local).',
     tab: 'settings',
   },
   {
     num: '2',
-    title: 'Crie sua Página & Marca',
-    desc: 'Em Páginas & Redes, crie sua página, gere a logo IA, escolha Card Branco/Preto e trave sua Capa de Reels.',
-    tab: 'pages',
+    title: 'Conecte Instagram + Facebook (Token Permanente ♾️)',
+    desc: 'Abra o Assistente Pro de 5 passos com Raio-X ao vivo para conectar ambas as redes com 1 único App Meta.',
+    action: 'connect',
   },
   {
     num: '3',
-    title: 'Produza em 1 das 4 Fábricas',
-    desc: 'Baixe vídeos pelo Radar (ex.: Viagens), corte vídeos longos, sorteie uma série Retrô IA ou gere Posts de Imagem.',
+    title: 'Crie ou baixe seu vídeo',
+    desc: 'Use a entrada rápida do Início ou uma das 5 Fábricas (Cortes, Radar, Séries IA, Imagens ou Downloader).',
     tab: 'home',
   },
   {
     num: '4',
-    title: 'Revise, legende e publique',
-    desc: 'Na Biblioteca você pode até gerar legendas depois de baixar! Em Publicar & Agenda, escolha música por vídeo e poste.',
+    title: 'Legende, revise e publique',
+    desc: 'Na Biblioteca clique em "Legendas" (editor com waveform) e envie em "Publicar & Agenda".',
     tab: 'publish',
   },
 ]
 
 const FAQ_ITEMS = [
   {
-    q: 'Como gerar legendas em um vídeo que já foi baixado sem legendas?',
-    a: 'Abra "Biblioteca" → clique em "Editar" no vídeo → aba "Legendas Faladas" → clique em "Ler Áudio & Preencher Falas" (para revisar antes) ou "Ler & Já Queimar Legendas no Vídeo". No Estúdio Visual, basta marcar "Legendas Faladas" ou clicar em "Ler Áudio & Queimar Legendas"!',
-    actionLabel: 'Abrir Biblioteca',
+    q: 'Como conectar Instagram + Facebook com Token Permanente sem travar?',
+    a: 'Abra o Assistente Pro (botão acima ou no topo da tela). Ele te guia em 5 passos: 1) Conta Profissional + vínculo IG↔FB; 2) App ID + Chave Secreta (só 1 vez para todas as páginas); 3) Copiar as 6 permissões no Graph Explorer deixando em "Token do Usuário"; 4) 1 clique para converter em Token Permanente (♾️) e puxar IDs automaticamente; 5) Raio-X ao vivo + teste real!',
+    action: 'connect',
+    actionLabel: 'Abrir Assistente Pro agora',
+  },
+  {
+    q: 'Como conectar uma 2ª ou mais páginas sem criar outro App Meta?',
+    a: 'Você NÃO precisa criar outro App Meta! Crie o novo perfil em "Páginas & Redes", abra o Assistente Pro, clique em "Pular para o Passo 3", marque a nova página na janela do Facebook e selecione ela no Passo 4.',
+    actionTab: 'pages',
+    actionLabel: 'Abrir Páginas & Redes',
+  },
+  {
+    q: 'Como gerar e revisar legendas sincronizadas (estilo YouTube Studio)?',
+    a: 'Na Biblioteca, clique no botão azul "Legendas" em qualquer vídeo. O motor Whisper large-v3-turbo transcreve em português com alta fidelidade e abre a waveform interativa com ajuste fino por fala — preservando 100% do tamanho e enquadramento original do vídeo.',
     actionTab: 'gallery',
+    actionLabel: 'Abrir Biblioteca',
   },
   {
     q: 'Como colocar uma Capa Padrão fixa em todos os Reels do Instagram?',
-    a: 'Vá em "Páginas & Redes" → seção "2B. Capa Padrão dos Reels (Instagram)" → suba sua foto ou clique em "Gerar Capa com IA" → clique em "🔒 Travar em Todos os Reels" e salve. A capa 1080×1920 é enviada via cover_url oficial da Meta!',
+    a: 'Em "Páginas & Redes" → seção "Capa Padrão dos Reels" → suba sua imagem ou gere com IA → clique em "Travar em Todos os Reels" e salve.',
+    actionTab: 'pages',
     actionLabel: 'Configurar Capa de Reels',
-    actionTab: 'pages',
   },
   {
-    q: 'Como colocar música apenas nos vídeos que eu quiser na hora de postar?',
-    a: 'Em "Publicar & Agenda", clique no vídeo no Bloco 1 e marque a caixinha "🎵 Adicionar música neste vídeo" no Bloco 2. Você pode subir um MP3 ou usar uma trilha livre por nicho e definir o nome da faixa (audio_name) no Instagram. Nos vídeos em que não quiser música, basta deixar desmarcado.',
-    actionLabel: 'Abrir Publicar & Agenda',
-    actionTab: 'publish',
-  },
-  {
-    q: 'Como conectar Instagram Business (ID 178414...) e deixar o Token Permanente?',
-    a: '1) Deixe o Instagram como Conta Profissional e vincule-o à sua Página do Facebook (Configurações da Página → Contas vinculadas → Instagram).\n2) No Graph API Explorer marque: pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish e business_management.\n3) Em "Páginas & Redes → Assistente", clique em "Descobrir minhas Páginas" e depois use "Transformar em Token Permanente" (com App ID + App Secret) para nunca mais expirar!',
-    actionLabel: 'Abrir Páginas & Redes',
-    actionTab: 'pages',
-  },
-  {
-    q: 'Por que o Facebook agenda na Nuvem da Meta e o Instagram fica na Fila Local?',
-    a: 'A API oficial da Meta aceita agendamento futuro (scheduled_publish_time) no Facebook Page (pode desligar o PC!), mas a API oficial do Instagram ainda não libera agendamento externo — só publicação imediata ou agendada pelo app local aberto / Meta Business Suite.',
-    actionLabel: 'Abrir Publicar & Agenda',
-    actionTab: 'publish',
-  },
-  {
-    q: 'Como usar minha conta ChatGPT ou Gemini / Flow PRO sem pagar API?',
-    a: 'Em "Novelas & Séries IA" ou "Posts de Imagem", clique em "ChatGPT", "Gemini PRO" ou "Google Flow". O ClipForge copia o prompt, abre a aba logada e liga o vigia da pasta Downloads — assim que você baixar a imagem/clipe lá, ele anexa aqui automaticamente!',
-    actionLabel: 'Abrir Novelas & Séries IA',
-    actionTab: 'ai_series',
+    q: 'Qual o atalho rápido para navegar pelo estúdio?',
+    a: 'Pressione Ctrl + K de qualquer tela para abrir o Command Palette (estilo Linear/Raycast) e pular direto para qualquer fábrica, vídeo recente, Assistente Meta ou Tour Guiado.',
   },
 ]
 
-export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
+export default function HelpDrawer({
+  open,
+  onClose,
+  activeTab,
+  onNavigate,
+  onStartTour,
+  onOpenConnectWizard,
+}) {
   const [search, setSearch] = useState('')
   if (!open) return null
 
@@ -130,32 +152,64 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
     (item) => !q || item.q.toLowerCase().includes(q) || item.a.toLowerCase().includes(q)
   )
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
-      <aside className="relative z-10 w-full max-w-md bg-[#0b0b12] border-l border-zinc-800 h-full flex flex-col shadow-2xl">
-        <div className="p-5 border-b border-zinc-800 flex items-center justify-between gap-3">
+      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
+      <aside className="relative z-10 w-full max-w-md bg-[#0a0a12] border-l border-white/10 h-full flex flex-col shadow-2xl">
+        <div className="p-5 border-b border-white/8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center shadow">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center shadow-lg">
               <HelpCircle className="w-4 h-4 text-white" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">Guia Passo a Passo & Ajuda</h2>
-              <p className="text-[11px] text-zinc-400">Tudo explicado de forma direta</p>
+              <h2 className="text-sm font-extrabold text-white">Central de Ajuda & Tour</h2>
+              <p className="text-[11px] text-zinc-400">Passo a passo claro + atalhos rápidos</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer"
+            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Ações Rápidas em Destaque: Tour + Assistente de Conexão */}
+          <div className="grid grid-cols-2 gap-2">
+            {onStartTour && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onStartTour()
+                }}
+                className="p-3 rounded-xl bg-gradient-to-br from-violet-600/25 to-fuchsia-600/20 hover:from-violet-600/35 hover:to-fuchsia-600/30 border border-violet-500/40 text-left space-y-1 cursor-pointer transition-all"
+              >
+                <Compass className="w-4 h-4 text-violet-300" />
+                <div className="text-xs font-bold text-white">Iniciar Tour</div>
+                <div className="text-[10px] text-violet-200/80">Guia visual de 1 min</div>
+              </button>
+            )}
+            {onOpenConnectWizard && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onOpenConnectWizard()
+                }}
+                className="p-3 rounded-xl bg-gradient-to-br from-emerald-600/25 to-teal-600/15 hover:from-emerald-600/35 hover:to-teal-600/25 border border-emerald-500/40 text-left space-y-1 cursor-pointer transition-all"
+              >
+                <PlugZap className="w-4 h-4 text-emerald-300" />
+                <div className="text-xs font-bold text-white">Conectar Redes</div>
+                <div className="text-[10px] text-emerald-200/80">Assistente Meta Pro</div>
+              </button>
+            )}
+          </div>
+
           {/* Contexto da tela atual */}
-          <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-950/60 to-zinc-900 border border-violet-500/35 space-y-1.5">
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-950/50 to-zinc-900/90 border border-violet-500/30 space-y-1.5">
             <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase text-violet-300">
               <Sparkles className="w-3 h-3" />
               Tela atual: {currentTip.title}
@@ -168,7 +222,7 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                Passo a Passo: Do Zero ao Primeiro Post
+                Do Zero ao Primeiro Post
               </div>
               <div className="space-y-2">
                 {QUICK_START_STEPS.map((st) => (
@@ -176,10 +230,11 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
                     key={st.num}
                     type="button"
                     onClick={() => {
-                      onNavigate(st.tab)
                       onClose()
+                      if (st.action === 'connect') onOpenConnectWizard?.()
+                      else if (st.tab) onNavigate?.(st.tab)
                     }}
-                    className="w-full text-left p-3 rounded-xl bg-zinc-900/75 hover:bg-zinc-900 border border-zinc-800 hover:border-violet-500/50 flex items-start gap-2.5 cursor-pointer transition-all"
+                    className="w-full text-left p-3 rounded-xl bg-zinc-900/70 hover:bg-zinc-900 border border-white/8 hover:border-violet-500/50 flex items-start gap-2.5 cursor-pointer transition-all"
                   >
                     <span className="w-5 h-5 rounded-full bg-violet-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
                       {st.num}
@@ -201,8 +256,8 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Pesquisar dúvida (ex.: capa, música, legenda, token...)"
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
+              placeholder="Pesquisar dúvida (ex.: token, capa, legenda, 2ª página...)"
+              className="w-full bg-zinc-900 border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
             />
           </div>
 
@@ -215,18 +270,19 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
             {filteredFaq.map((item, idx) => (
               <div
                 key={idx}
-                className="p-3.5 rounded-xl bg-zinc-900/75 border border-zinc-800 space-y-2"
+                className="p-3.5 rounded-xl bg-zinc-900/70 border border-white/8 space-y-2"
               >
                 <div className="text-xs font-semibold text-white">{item.q}</div>
                 <p className="text-[11px] text-zinc-400 leading-relaxed whitespace-pre-line">
                   {item.a}
                 </p>
-                {item.actionTab && onNavigate && (
+                {(item.actionTab || item.action) && (
                   <button
                     type="button"
                     onClick={() => {
-                      onNavigate(item.actionTab)
                       onClose()
+                      if (item.action === 'connect') onOpenConnectWizard?.()
+                      else if (item.actionTab) onNavigate?.(item.actionTab)
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer pt-0.5"
                   >
@@ -237,7 +293,15 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
             ))}
           </div>
 
-          <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-700/40 text-[11px] text-emerald-200 flex items-start gap-2">
+          <div className="p-3.5 rounded-xl bg-zinc-900/60 border border-white/8 text-[11px] text-zinc-300 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <Command className="w-3.5 h-3.5 text-violet-400" />
+              Atalho global de busca rápida
+            </span>
+            <span className="kbd-chip">Ctrl + K</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-700/35 text-[11px] text-emerald-200 flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <span>
               <strong>100% Local & Privado:</strong> suas chaves, roteiros, vídeos e tokens ficam salvos exclusivamente no seu computador (pasta <code>data/</code>).
@@ -245,6 +309,7 @@ export default function HelpDrawer({ open, onClose, activeTab, onNavigate }) {
           </div>
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   )
 }

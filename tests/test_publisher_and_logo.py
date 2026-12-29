@@ -820,6 +820,86 @@ def test_resolve_clip_caption_never_publishes_blank_on_empty_explicit(tmp_path, 
     assert pub._resolve_clip_caption("c_empty", "viral_foreign", explicit_caption="Minha legenda editada") == "Minha legenda editada"
 
 
+def test_inspect_meta_token_endpoint_permanent_and_missing_scopes(monkeypatch):
+    from fastapi.testclient import TestClient
+    import backend.core.publisher as pub
+    from backend.api.main import app
+
+    class FakeResp:
+        def __init__(self, code, payload):
+            self.status_code = code
+            self._p = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._p
+
+    def fake_get(url, params=None, timeout=15.0):
+        if "debug_token" in url:
+            if params["input_token"] == "PERM_TOK":
+                return FakeResp(
+                    200,
+                    {
+                        "data": {
+                            "is_valid": True,
+                            "type": "PAGE",
+                            "application": "Clipforge",
+                            "expires_at": 0,
+                            "scopes": [
+                                "pages_show_list",
+                                "pages_read_engagement",
+                                "pages_manage_posts",
+                                "instagram_basic",
+                                "instagram_content_publish",
+                                "business_management",
+                            ],
+                        }
+                    },
+                )
+            return FakeResp(
+                200,
+                {
+                    "data": {
+                        "is_valid": True,
+                        "type": "USER",
+                        "expires_at": 1999999999,
+                        "scopes": ["pages_show_list", "instagram_basic"],
+                    }
+                },
+            )
+        if url.endswith("/me"):
+            return FakeResp(200, {"id": "123", "name": "Minha Página"})
+        return FakeResp(200, {"data": []})
+
+    monkeypatch.setattr(pub.httpx, "get", fake_get)
+    client = TestClient(app)
+
+    r1 = client.post(
+        "/api/publish/inspect-meta-token",
+        json={"access_token": "PERM_TOK", "app_id": "111", "app_secret": "SEC"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["ok"] is True
+    assert d1["is_permanent"] is True
+    assert d1["token_type"] == "PAGE"
+    assert d1["missing_scopes"] == []
+    assert d1["can_publish_fb"] is True
+    assert d1["can_publish_ig"] is True
+
+    r2 = client.post(
+        "/api/publish/inspect-meta-token",
+        json={"access_token": "SHORT_TOK", "app_id": "111", "app_secret": "SEC"},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["is_permanent"] is False
+    assert "pages_manage_posts" in d2["missing_scopes"]
+    assert "instagram_content_publish" in d2["missing_scopes"]
+    assert len(d2["recommendations"]) >= 2
+
+
+
 
 
 

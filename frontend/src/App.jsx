@@ -22,9 +22,15 @@ import {
   RotateCw,
   Download,
   Bot,
+  Search,
+  Compass,
+  PlugZap,
 } from 'lucide-react'
 import { api } from './api/client'
 import HelpDrawer from './components/HelpDrawer'
+import GuidedTour from './components/GuidedTour'
+import CommandPalette from './components/CommandPalette'
+import SocialConnectWizard from './components/SocialConnectWizard'
 import HomeHubPage from './pages/HomeHubPage'
 import AdaptHubPage from './pages/AdaptHubPage'
 import PipelinePage from './pages/PipelinePage'
@@ -170,9 +176,54 @@ export default function App() {
   const [preselectedClipIds, setPreselectedClipIds] = useState([])
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [connectWizardOpen, setConnectWizardOpen] = useState(false)
+  const [wizardDraftProfile, setWizardDraftProfile] = useState(null)
+  const [navCounts, setNavCounts] = useState({ clips: 0, scheduled: 0 })
   const [serverAction, setServerAction] = useState(null) // null | 'restarting' | 'stopped'
   const [toast, setToast] = useState(null)
   const toastTimerRef = useRef(null)
+
+  // Atalho global Ctrl+K / Cmd+K para o Command Palette (estilo Linear/Raycast)
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Contadores vivos da sidebar + abertura gentil do Tour apenas na 1ª visita sem vídeos
+  const refreshNavCounts = async () => {
+    try {
+      const [cRes, jRes] = await Promise.all([
+        api.listClips().catch(() => ({ clips: [] })),
+        api.listPublishJobs().catch(() => ({ jobs: [] })),
+      ])
+      const cLen = (cRes?.clips || []).length
+      const sLen = (jRes?.jobs || []).filter((j) =>
+        ['scheduled', 'scheduled_meta', 'publishing'].includes(j.status)
+      ).length
+      setNavCounts({ clips: cLen, scheduled: sLen })
+      try {
+        if (!localStorage.getItem('clipforge_tour_seen_v2') && cLen === 0) {
+          setTourOpen(true)
+        }
+      } catch {
+        // ignora
+      }
+    } catch {
+      // ignora
+    }
+  }
+
+  useEffect(() => {
+    refreshNavCounts()
+  }, [activeTab])
 
   const handleRestartServer = async () => {
     if (serverAction) return
@@ -300,9 +351,42 @@ export default function App() {
     setActiveTab('publish')
   }
 
+  const handleQuickLinkAction = (url, targetTab = 'clips_factory') => {
+    setSourceInput(url)
+    navigateTo(targetTab)
+  }
+
+  const openGlobalConnectWizard = () => {
+    if (!activeProfile) {
+      notify('Crie primeiro uma página em Páginas & Redes para conectar suas redes.', 'info')
+      navigateTo('pages')
+      return
+    }
+    setWizardDraftProfile({ ...activeProfile })
+    setConnectWizardOpen(true)
+  }
+
+  const handleWizardUpdateDraft = (patch) => {
+    setWizardDraftProfile((prev) => (prev ? { ...prev, ...patch } : prev))
+  }
+
+  const handleWizardSaveDraft = async () => {
+    if (!wizardDraftProfile) return
+    const nextProfiles = profiles.map((p) =>
+      p.id === wizardDraftProfile.id ? { ...p, ...wizardDraftProfile } : p
+    )
+    await api.updateSettings('viral', { profiles: nextProfiles })
+    await refreshSettings()
+    notify('Conexão salva com sucesso!')
+  }
+
+  const metaConnectedCount =
+    (activeProfile?.ig_user_id && activeProfile?.meta_access_token ? 1 : 0) +
+    (activeProfile?.fb_page_id && (activeProfile?.fb_access_token || activeProfile?.meta_access_token) ? 1 : 0)
+
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
-      <div className="h-16 px-5 flex items-center justify-between border-b border-zinc-800/70 shrink-0">
+      <div className="h-16 px-5 flex items-center justify-between border-b border-white/8 shrink-0">
         <button
           type="button"
           onClick={() => navigateTo('home')}
@@ -316,7 +400,7 @@ export default function App() {
               ClipForge AI
             </div>
             <div className="text-[11px] text-zinc-400 mt-1 flex items-center gap-1.5">
-              <span>Studio v2.0</span>
+              <span>Studio Pro</span>
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
                   serverOnline ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-red-500'
@@ -329,72 +413,110 @@ export default function App() {
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.title} className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-              {group.title}
+        {NAV_GROUPS.map((group) => {
+          const tourAttr =
+            group.title === 'Fábricas de Conteúdo'
+              ? 'sidebar-factories'
+              : group.title === 'Produção & Publicação'
+              ? 'sidebar-production'
+              : undefined
+          return (
+            <div key={group.title} data-tour={tourAttr} className="space-y-1">
+              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon
+                const active = activeTab === item.id
+                const countBadge =
+                  item.id === 'gallery' && navCounts.clips > 0
+                    ? navCounts.clips
+                    : item.id === 'publish' && navCounts.scheduled > 0
+                    ? navCounts.scheduled
+                    : null
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => navigateTo(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
+                      active
+                        ? 'bg-gradient-to-r from-violet-600/25 via-fuchsia-600/12 to-transparent text-white border border-violet-500/35 shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] border border-transparent'
+                    }`}
+                  >
+                    {item.step ? (
+                      <span
+                        className={`w-5 h-5 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 transition-all ${
+                          active
+                            ? STEP_ACCENTS[item.accent] || STEP_ACCENTS.violet
+                            : 'bg-zinc-800/90 text-zinc-400'
+                        }`}
+                      >
+                        {item.step}
+                      </span>
+                    ) : (
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? 'text-violet-400' : 'text-zinc-500'
+                        }`}
+                      />
+                    )}
+                    <span className="truncate flex-1 text-left">{item.label}</span>
+                    {countBadge !== null && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold ${
+                          item.id === 'publish'
+                            ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                            : 'bg-white/6 text-zinc-400'
+                        }`}
+                      >
+                        {countBadge}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
-            {group.items.map((item) => {
-              const Icon = item.icon
-              const active = activeTab === item.id
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => navigateTo(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
-                    active
-                      ? 'bg-gradient-to-r from-violet-600/25 via-fuchsia-600/15 to-transparent text-white border border-violet-500/40 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70 border border-transparent'
-                  }`}
-                >
-                  {item.step ? (
-                    <span
-                      className={`w-5 h-5 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 transition-all ${
-                        active
-                          ? STEP_ACCENTS[item.accent] || STEP_ACCENTS.violet
-                          : 'bg-zinc-800/90 text-zinc-400'
-                      }`}
-                    >
-                      {item.step}
-                    </span>
-                  ) : (
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-violet-400' : 'text-zinc-500'
-                      }`}
-                    />
-                  )}
-                  <span className="truncate">{item.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        ))}
+          )
+        })}
       </nav>
 
-      <div className="p-3 border-t border-zinc-800/70 text-[11px] text-zinc-500 space-y-2">
-        <button
-          type="button"
-          onClick={() => {
-            setHelpOpen(true)
-            setMobileMenuOpen(false)
-          }}
-          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-gradient-to-r from-violet-600/20 to-fuchsia-600/20 hover:from-violet-600/30 hover:to-fuchsia-600/30 border border-violet-500/35 text-violet-100 text-xs font-semibold cursor-pointer transition-all"
-        >
-          <HelpCircle className="w-3.5 h-3.5 text-violet-300" />
-          Guia Passo a Passo & Ajuda
-        </button>
+      <div className="p-3 border-t border-white/8 text-[11px] text-zinc-500 space-y-2">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setTourOpen(true)
+              setMobileMenuOpen(false)
+            }}
+            className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-100 text-[11px] font-semibold cursor-pointer transition-all"
+          >
+            <Compass className="w-3.5 h-3.5 text-violet-300" />
+            Tour
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHelpOpen(true)
+              setMobileMenuOpen(false)
+            }}
+            className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-[11px] font-semibold cursor-pointer transition-all"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
+            Ajuda
+          </button>
+        </div>
         <div className="flex items-center justify-between px-2 pt-0.5">
           <span>Motor IA</span>
-          <span className="font-semibold text-zinc-300 uppercase">
+          <span className="font-mono font-semibold text-zinc-300 uppercase">
             {settings?.ai?.provider || '—'}
           </span>
         </div>
         <div className="flex items-center justify-between px-2">
-          <span>Legendas</span>
-          <span className="font-semibold text-zinc-300">
+          <span>Whisper</span>
+          <span className="font-mono font-semibold text-zinc-300 truncate max-w-[120px]">
             {settings?.transcription?.provider === 'local_whisper'
-              ? 'Whisper Local'
+              ? settings?.transcription?.whisper_model || 'Local'
               : settings?.transcription?.provider || '—'}
           </span>
         </div>
@@ -450,9 +572,25 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {/* Seletor Global de Página Ativa */}
-            <div className="hidden sm:flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 rounded-xl px-2.5 py-1.5 transition-colors">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Busca Rápida Command Palette (Ctrl+K — estilo Linear/Raycast) */}
+            <button
+              type="button"
+              data-tour="cmd-k"
+              onClick={() => setCmdOpen(true)}
+              className="hidden xl:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors"
+              title="Abrir busca rápida e atalhos (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Buscar...</span>
+              <span className="kbd-chip ml-1">Ctrl K</span>
+            </button>
+
+            {/* Seletor Global de Página Ativa + Botão Direto Assistente de Conexão */}
+            <div
+              data-tour="active-profile"
+              className="hidden sm:flex items-center gap-1.5 bg-zinc-900/90 border border-white/10 hover:border-white/20 rounded-xl pl-2 pr-1.5 py-1 transition-colors"
+            >
               {activeProfile?.avatar_filename ? (
                 <img
                   src={`/api/viral/avatar/${activeProfile.avatar_filename}`}
@@ -467,7 +605,7 @@ export default function App() {
               <select
                 value={activeProfile?.id || ''}
                 onChange={(e) => handleSwitchGlobalProfile(e.target.value)}
-                className="bg-transparent text-xs font-medium text-zinc-200 focus:outline-none cursor-pointer pr-1 max-w-[190px]"
+                className="bg-transparent text-xs font-medium text-zinc-200 focus:outline-none cursor-pointer pr-1 max-w-[165px]"
                 title="Página ativa no fluxo de produção"
               >
                 {profiles.length === 0 ? (
@@ -482,44 +620,69 @@ export default function App() {
                   ))
                 )}
               </select>
+              <button
+                type="button"
+                onClick={openGlobalConnectWizard}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                  metaConnectedCount === 2
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35'
+                }`}
+                title="Abrir Assistente Pro de Conexão Meta (Instagram + Facebook)"
+              >
+                <PlugZap className="w-3 h-3" />
+                {metaConnectedCount === 2 ? 'Meta ✓' : 'Conectar'}
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setHelpOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-violet-500/40 text-xs font-medium text-zinc-200 cursor-pointer transition-all"
-              title="Abrir guia passo a passo e dúvidas frequentes"
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-violet-400" />
-              <span className="hidden md:inline">Ajuda</span>
-            </button>
+            <div data-tour="server-help" className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTourOpen(true)}
+                className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/35 text-xs font-semibold text-violet-200 cursor-pointer transition-all"
+                title="Fazer tour interativo pelo estúdio"
+              >
+                <Compass className="w-3.5 h-3.5 text-violet-300" />
+                <span>Tour</span>
+              </button>
 
-            {/* Controle do Servidor Local (Reiniciar / Encerrar) */}
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
-              <span
-                className={`w-2 h-2 rounded-full ml-1.5 mr-0.5 ${
-                  serverOnline ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]' : 'bg-red-500'
-                }`}
-                title={serverOnline ? 'Servidor ClipForge rodando localmente' : 'Servidor parado'}
-              />
               <button
                 type="button"
-                onClick={handleRestartServer}
-                disabled={Boolean(serverAction)}
-                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 cursor-pointer transition-colors disabled:opacity-40"
-                title="Reiniciar servidor ClipForge AI"
+                onClick={() => setHelpOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 hover:border-violet-500/40 text-xs font-medium text-zinc-200 cursor-pointer transition-all"
+                title="Abrir guia passo a passo e dúvidas frequentes"
               >
-                <RotateCw className={`w-3.5 h-3.5 ${serverAction === 'restarting' ? 'animate-spin text-amber-300' : ''}`} />
+                <HelpCircle className="w-3.5 h-3.5 text-violet-400" />
+                <span className="hidden md:inline">Ajuda</span>
               </button>
-              <button
-                type="button"
-                onClick={handleShutdownServer}
-                disabled={Boolean(serverAction)}
-                className="p-1.5 rounded-lg hover:bg-red-950/70 text-zinc-300 hover:text-red-400 cursor-pointer transition-colors disabled:opacity-40"
-                title="Parar e encerrar o ClipForge AI (economizar memória)"
-              >
-                <Power className="w-3.5 h-3.5" />
-              </button>
+
+              {/* Controle do Servidor Local (Reiniciar / Encerrar) */}
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-900/90 border border-white/10">
+                <span
+                  className={`w-2 h-2 rounded-full ml-1.5 mr-0.5 ${
+                    serverOnline ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]' : 'bg-red-500'
+                  }`}
+                  title={serverOnline ? 'Servidor ClipForge rodando localmente' : 'Servidor parado'}
+                />
+                <button
+                  type="button"
+                  onClick={handleRestartServer}
+                  disabled={Boolean(serverAction)}
+                  className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 cursor-pointer transition-colors disabled:opacity-40"
+                  title="Reiniciar servidor ClipForge AI"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 ${serverAction === 'restarting' ? 'animate-spin text-amber-300' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShutdownServer}
+                  disabled={Boolean(serverAction)}
+                  className="p-1.5 rounded-lg hover:bg-red-950/70 text-zinc-300 hover:text-red-400 cursor-pointer transition-colors disabled:opacity-40"
+                  title="Parar e encerrar o ClipForge AI (economizar memória)"
+                >
+                  <Power className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {pipelineStatus?.running && (
@@ -619,6 +782,11 @@ export default function App() {
                   activeProfile={activeProfile}
                   onNavigate={navigateTo}
                   onOpenHelp={() => setHelpOpen(true)}
+                  onStartTour={() => setTourOpen(true)}
+                  onOpenConnectWizard={openGlobalConnectWizard}
+                  onQuickLinkAction={handleQuickLinkAction}
+                  onScheduleClip={goScheduleClip}
+                  notify={notify}
                 />
               )}
               {activeTab === 'clips_factory' && (
@@ -730,7 +898,41 @@ export default function App() {
         onClose={() => setHelpOpen(false)}
         activeTab={activeTab}
         onNavigate={navigateTo}
+        onStartTour={() => setTourOpen(true)}
+        onOpenConnectWizard={openGlobalConnectWizard}
       />
+
+      {/* Tour Interativo com Spotlight */}
+      <GuidedTour
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+        onNavigate={navigateTo}
+        onOpenConnectWizard={openGlobalConnectWizard}
+      />
+
+      {/* Command Palette Global (Ctrl + K) */}
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onNavigate={navigateTo}
+        onOpenConnectWizard={openGlobalConnectWizard}
+        onStartTour={() => setTourOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
+        onRestartServer={handleRestartServer}
+        onScheduleClip={goScheduleClip}
+      />
+
+      {/* Assistente Pro de Conexão Global (acessível de qualquer tela!) */}
+      {connectWizardOpen && wizardDraftProfile && (
+        <SocialConnectWizard
+          profile={wizardDraftProfile}
+          initialPlatform="meta"
+          onUpdateProfile={handleWizardUpdateDraft}
+          onSaveAll={handleWizardSaveDraft}
+          onClose={() => setConnectWizardOpen(false)}
+          notify={notify}
+        />
+      )}
 
       {/* Toast */}
       {toast && (

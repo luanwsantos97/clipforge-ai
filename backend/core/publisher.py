@@ -1265,8 +1265,8 @@ def discover_meta_accounts(access_token: str) -> dict[str, Any]:
                     "pages": [],
                     "message": (
                         f"Token pertence à conta '{d.get('name', 'Usuário')}', mas nenhuma Página foi liberada! "
-                        "Volte ao Graph API Explorer → adicione 'pages_show_list' e 'pages_read_engagement' → "
-                        "clique em Generate Access Token e MARQUE sua página 'Portal de Receitas' na janela do Facebook."
+                        "Volte ao Graph API Explorer → adicione 'pages_show_list', 'pages_read_engagement' e 'business_management' → "
+                        "clique em Generate Access Token → clique em 'Editar configurações anteriores' e MARQUE sua Página e seu Instagram."
                     ),
                 }
             pages.append(
@@ -1284,6 +1284,159 @@ def discover_meta_accounts(access_token: str) -> dict[str, Any]:
         return {"ok": False, "pages": [], "message": f"Token inválido ou expirado ({r2.status_code}): {err_txt}"}
     except Exception as exc:
         return {"ok": False, "pages": [], "message": str(exc)}
+
+
+META_REQUIRED_SCOPES: tuple[tuple[str, str, str], ...] = (
+    ("pages_show_list", "Listar suas Páginas do Facebook", "both"),
+    ("pages_read_engagement", "Ler dados e páginas vinculadas", "both"),
+    ("pages_manage_posts", "Publicar e agendar vídeos/fotos no Facebook", "facebook"),
+    ("instagram_basic", "Identificar sua conta Instagram Business (1784...)", "instagram"),
+    ("instagram_content_publish", "Publicar Reels e imagens no Instagram", "instagram"),
+    ("business_management", "Acessar contas gerenciadas pelo Meta Business Suite", "both"),
+)
+
+
+def inspect_meta_token(
+    access_token: str,
+    app_id: str = "",
+    app_secret: str = "",
+) -> dict[str, Any]:
+    """Faz um Raio-X completo do Token Meta (validade, permanente vs 2h, tipo PAGE/USER e checklist das 6 permissões)."""
+    tok = (access_token or "").strip()
+    aid = (app_id or "").strip()
+    asec = (app_secret or "").strip()
+    if not tok:
+        return {"ok": False, "is_valid": False, "message": "Cole um Meta Access Token para inspecionar."}
+
+    base = f"https://graph.facebook.com/{GRAPH_VERSION}"
+    granted: set[str] = set()
+    token_type = "UNKNOWN"
+    is_valid = False
+    is_permanent = False
+    expires_at: int | None = None
+    expires_label = "Não verificado (informe App ID + App Secret para ver validade exata)"
+    account_name = ""
+    app_name = ""
+    recommendations: list[str] = []
+
+    try:
+        # 1. Se temos App ID + App Secret, usa /debug_token oficial (dá validade exata, tipo e escopos!)
+        if aid and asec:
+            rd = httpx.get(
+                f"{base}/debug_token",
+                params={"input_token": tok, "access_token": f"{aid}|{asec}"},
+                timeout=15.0,
+            )
+            if rd.status_code == 200:
+                data = (rd.json() or {}).get("data") or {}
+                is_valid = bool(data.get("is_valid"))
+                token_type = str(data.get("type") or "UNKNOWN").upper()
+                app_name = str(data.get("application") or "")
+                raw_exp = data.get("expires_at")
+                if raw_exp is not None:
+                    expires_at = int(raw_exp)
+                    if is_valid and expires_at == 0:
+                        is_permanent = True
+                        expires_label = "PERMANENTE (nunca expira)"
+                    elif not is_valid:
+                        expires_label = "Expirado ou revogado"
+                    else:
+                        rem = max(0, expires_at - int(_now_utc().timestamp()))
+                        if rem >= 86400:
+                            expires_label = f"Temporário — expira em ~{rem // 86400} dia(s)"
+                        elif rem >= 3600:
+                            expires_label = f"Curto — expira em ~{rem // 3600}h {(rem % 3600) // 60}min"
+                        else:
+                            expires_label = f"Curto — expira em ~{max(1, rem // 60)} min"
+                for sc in data.get("scopes") or []:
+                    granted.add(str(sc))
+                for gs in data.get("granular_scopes") or []:
+                    if isinstance(gs, dict) and gs.get("scope"):
+                        granted.add(str(gs["scope"]))
+
+        # 2. Complementa com /me e /me/permissions (funciona mesmo sem App ID/Secret!)
+        rme = httpx.get(
+            f"{base}/me",
+            params={"fields": "id,name,instagram_business_account{id,username}", "access_token": tok},
+            timeout=15.0,
+        )
+        if rme.status_code == 200:
+            is_valid = True
+            me_data = rme.json() or {}
+            account_name = str(me_data.get("name") or "")
+            if token_type == "UNKNOWN" and me_data.get("instagram_business_account"):
+                token_type = "PAGE"
+        elif not is_valid:
+            return {
+                "ok": False,
+                "is_valid": False,
+                "token_type": token_type,
+                "is_permanent": False,
+                "expires_label": "Token inválido ou expirado",
+                "message": f"Token recusado pela Meta ({rme.status_code}): {rme.text[:220]}",
+            }
+
+        if not granted:
+            rperm = httpx.get(f"{base}/me/permissions", params={"access_token": tok}, timeout=15.0)
+            if rperm.status_code == 200:
+                for row in (rperm.json() or {}).get("data") or []:
+                    if row.get("status") == "granted" and row.get("permission"):
+                        granted.add(str(row["permission"]))
+
+        scope_checks = [
+            {
+                "scope": sc,
+                "label": desc,
+                "target": tgt,
+                "granted": sc in granted,
+            }
+            for sc, desc, tgt in META_REQUIRED_SCOPES
+        ]
+        missing = [item["scope"] for item in scope_checks if not item["granted"]]
+        can_fb = ("pages_manage_posts" in granted) and ("pages_read_engagement" in granted)
+        can_ig = ("instagram_basic" in granted) and ("instagram_content_publish" in granted)
+
+        if not is_valid:
+            recommendations.append("Este token expirou ou foi revogado. Gere um novo no Graph API Explorer.")
+        else:
+            if not is_permanent:
+                recommendations.append(
+                    "Token ainda NÃO é permanente (expira automaticamente). Preencha App ID + App Secret e clique em 'Converter para Token Permanente' para nunca mais expirar."
+                )
+            if missing:
+                recommendations.append(
+                    f"Faltam permissões: {', '.join(missing)}. Adicione-as no Graph API Explorer e gere o token novamente."
+                )
+            if token_type == "USER" and not is_permanent:
+                recommendations.append(
+                    "Ótimo: este é um Token de Usuário — está pronto para converter em Token Permanente da Página em 1 clique!"
+                )
+
+        summary = (
+            f"Token válido ({token_type})"
+            + (f" · {account_name}" if account_name else "")
+            + f" · {expires_label}"
+            + (f" · {6 - len(missing)}/6 permissões OK" if granted else "")
+        )
+        return {
+            "ok": is_valid,
+            "is_valid": is_valid,
+            "token_type": token_type,
+            "is_permanent": is_permanent,
+            "expires_at": expires_at,
+            "expires_label": expires_label,
+            "account_name": account_name,
+            "app_name": app_name,
+            "scopes": sorted(granted),
+            "scope_checks": scope_checks,
+            "missing_scopes": missing,
+            "can_publish_fb": can_fb,
+            "can_publish_ig": can_ig,
+            "recommendations": recommendations,
+            "message": summary,
+        }
+    except Exception as exc:
+        return {"ok": False, "is_valid": False, "message": str(exc)}
 
 
 def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, Any]:
