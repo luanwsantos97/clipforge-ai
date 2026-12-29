@@ -1278,6 +1278,68 @@ def _fallback_antes_hoje_script(
     }
 
 
+def _fallback_single_shot_script(
+    premise: str,
+    genre: str,
+    target_duration: int,
+    language: str,
+    visual_style: str,
+    cta_mode: str,
+) -> dict[str, Any]:
+    """Roteiro determinístico para 1 vídeo único contínuo (1 única cena sem particionar)."""
+    style = _style_info(visual_style)
+    clean_p = re.sub(r"\s+", " ", (premise or "").strip())
+    short_title = clean_p[:58].strip() or "Vídeo Único IA"
+    if language == "en":
+        cta = "What do you think? Comment below!" if cta_mode == "comment_debate" else ""
+        narr = f"{clean_p[:180].rstrip('.')}." + (f" {cta}" if cta else "")
+    elif language == "es":
+        cta = "¿Qué opinas? ¡Comenta abajo!" if cta_mode == "comment_debate" else ""
+        narr = f"{clean_p[:180].rstrip('.')}." + (f" {cta}" if cta else "")
+    else:
+        cta = "E você, o que acha disso? Conta nos comentários!" if cta_mode == "comment_debate" else ""
+        narr = f"{clean_p[:180].rstrip('.')}." + (f" {cta}" if cta else "")
+
+    bible = (
+        DEFAULT_BR_HOST_BIBLE
+        if genre == "nostalgia_retro"
+        else f"Consistent cinematic visual world matching: {clean_p[:140]}"
+    )
+    img_p = f"Single continuous vertical 9:16 scene capturing: {clean_p[:160]}, {style['prompt_suffix']}"
+    veo_p = _build_veo_flow_scene_prompt(
+        image_prompt=img_p,
+        narration=narr,
+        character_bible=bible,
+        shot_role="host" if genre == "nostalgia_retro" else "broll",
+        era="hook",
+        language=language,
+    )
+    return {
+        "series_title": short_title,
+        "character_bible": bible,
+        "script_format": "single_shot",
+        "chapters": [
+            {
+                "chapter_number": 1,
+                "title": short_title,
+                "hook": narr[:90],
+                "cliffhanger": narr[-90:],
+                "caption": f"{narr}\n\n#reels #shorts #viral",
+                "scenes": [
+                    {
+                        "scene_number": 1,
+                        "narration": narr,
+                        "image_prompt": img_p,
+                        "veo_flow_prompt": veo_p,
+                        "motion": "zoom_in",
+                    }
+                ],
+                "rendered_clip_id": None,
+            }
+        ],
+    }
+
+
 def _fallback_series_script(
     premise: str,
     genre: str,
@@ -1352,17 +1414,23 @@ def generate_series_script(
     cta_mode: str = "follow_next",
     extra_instructions: str = "",
     script_format: str = "standard",
+    scenes_per_chapter: int | None = None,
     ai_cfg: dict[str, Any] | None = None,
     llm_fn=None,
 ) -> dict[str, Any]:
-    """Gera roteiro completo multi-capítulos pronto para virar vídeos 9:16 em série."""
-    num_ch = max(1, min(10, int(num_chapters or 3)))
+    """Gera roteiro completo multi-capítulos (ou 1 vídeo único contínuo em 1 cena) pronto para virar MP4 9:16."""
     req_fmt = str(script_format or "standard").strip().lower()
-    if req_fmt == "standard" and visual_style == "retro_vlog_golden" and genre == "nostalgia_retro":
+    if req_fmt == "standard" and visual_style == "retro_vlog_golden" and genre == "nostalgia_retro" and scenes_per_chapter != 1:
         req_fmt = "antes_hoje_host"
-    is_antes_hoje = req_fmt == "antes_hoje_host"
+    is_single_shot = req_fmt == "single_shot" or scenes_per_chapter == 1
+    is_antes_hoje = (not is_single_shot) and req_fmt == "antes_hoje_host"
 
-    if is_antes_hoje:
+    num_ch = 1 if req_fmt == "single_shot" else max(1, min(10, int(num_chapters or 3)))
+    if is_single_shot:
+        scenes_per_ch = 1
+    elif scenes_per_chapter is not None:
+        scenes_per_ch = max(1, min(15, int(scenes_per_chapter)))
+    elif is_antes_hoje:
         scenes_per_ch = 9 if target_duration <= 40 else (11 if target_duration <= 50 else 13)
     else:
         scenes_per_ch = 4 if target_duration <= 35 else (5 if target_duration <= 50 else 6)
@@ -1376,7 +1444,39 @@ def generate_series_script(
         "none": "Encerre de forma cinematográfica sem CTA explícito.",
     }
 
-    if is_antes_hoje:
+    if is_single_shot:
+        approx_words = max(12, min(110, int(round(target_duration * 2.2))))
+        min_w = max(8, int(approx_words * 0.72))
+        max_w = max(min_w + 6, int(approx_words * 1.15))
+        system_prompt = (
+            "Você é um roteirista e diretor especialista em VÍDEOS ÚNICOS VIRAIS 9:16 (plano-sequência contínuo, 1 única cena sem cortes) "
+            "para Reels, TikTok, Shorts e geração direta no Google Veo 3 / Flow / Kling / Wan 2.2.\n"
+            "REGRAS OBRIGATÓRIAS:\n"
+            f"1. Escreva TODA a narração/fala, título e legenda em: {lang_map.get(language, lang_map['pt'])}.\n"
+            f"2. Gere EXATAMENTE {num_ch} vídeo(s) e EXATAMENTE 1 ÚNICA CENA (`scenes` com apenas 1 item!) — NÃO divida em várias cenas!\n"
+            f"3. A fala/narração única deve ter entre {min_w} e {max_w} palavras (ideal para ~{target_duration}s contínuos), abrindo com gancho imediato nos primeiros 2 segundos.\n"
+            f"4. Estratégia de fechamento: {cta_map.get(cta_mode, cta_map['none'])}\n"
+            "5. Crie um único `image_prompt` rico em INGLÊS descrevendo o enquadramento contínuo, sujeito, ação, iluminação e cenário autêntico, "
+            f"no estilo: {st['prompt_suffix']}. PROIBIDO texto/legendas na imagem!\n"
+            "6. Responda EXCLUSIVAMENTE em JSON válido no formato:\n"
+            '{\n'
+            '  "series_title": "Título curto e forte do vídeo",\n'
+            '  "character_bible": "Visual description in English of the main subject and setting",\n'
+            '  "chapters": [\n'
+            '    {\n'
+            '      "chapter_number": 1,\n'
+            '      "title": "Título do vídeo",\n'
+            '      "hook": "Primeira frase de impacto",\n'
+            '      "cliffhanger": "Frase final",\n'
+            '      "caption": "Legenda pronta para postar com hashtags",\n'
+            '      "scenes": [\n'
+            '        {"scene_number": 1, "narration": "Texto completo único do vídeo", "image_prompt": "Detailed single continuous vertical 9:16 scene in English without text", "motion": "zoom_in"}\n'
+            '      ]\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
+    elif is_antes_hoje:
         pairs_cnt = (scenes_per_ch - 1) // 2
         system_prompt = (
             "Você é um roteirista e diretor de cinema viral especialista no formato RETRÔ 'ANTES × HOJE (APRESENTADOR EM CENA)' para Reels/TikTok/Shorts feitos no Google Veo 3 / Flow.\n"
@@ -1467,7 +1567,9 @@ def generate_series_script(
         parsed = None
 
     if not parsed:
-        if is_antes_hoje:
+        if is_single_shot:
+            parsed = _fallback_single_shot_script(premise, genre, target_duration, language, visual_style, cta_mode)
+        elif is_antes_hoje:
             parsed = _fallback_antes_hoje_script(premise, num_ch, scenes_per_ch, language, visual_style)
         else:
             parsed = _fallback_series_script(premise, genre, num_ch, scenes_per_ch, language, visual_style, cta_mode)
@@ -1480,44 +1582,72 @@ def generate_series_script(
     # Normaliza campos e garante estrutura limpa
     motions = ["zoom_in", "pan_right", "zoom_out", "pan_left"]
     clean_chapters: list[dict[str, Any]] = []
-    for idx, ch in enumerate(parsed.get("chapters") or [], start=1):
+    raw_chapters = (parsed.get("chapters") or [])[:num_ch] if is_single_shot else (parsed.get("chapters") or [])
+    for idx, ch in enumerate(raw_chapters, start=1):
         raw_scenes = ch.get("scenes") or []
         clean_scenes: list[dict[str, Any]] = []
-        for s_idx, sc in enumerate(raw_scenes, start=1):
-            narr = str(sc.get("narration") or "").strip()
-            if not narr:
-                continue
-            mot = str(sc.get("motion") or motions[(s_idx - 1) % len(motions)]).lower()
+        if is_single_shot and raw_scenes:
+            # Garante 100% que Vídeo Único tenha EXATAMENTE 1 cena contínua mesmo se o LLM devolveu múltiplas!
+            joined_narr = " ".join(str(s.get("narration") or "").strip() for s in raw_scenes if str(s.get("narration") or "").strip()).strip()
+            first_sc = raw_scenes[0]
+            img_p = str(first_sc.get("image_prompt") or f"Single continuous vertical scene: {joined_narr[:140]}").strip()
+            mot = str(first_sc.get("motion") or "zoom_in").lower()
             if mot not in ("zoom_in", "zoom_out", "pan_left", "pan_right"):
-                mot = motions[(s_idx - 1) % len(motions)]
-            img_p = str(sc.get("image_prompt") or f"Cinematic dramatic scene: {narr}").strip()
-
-            sc_obj: dict[str, Any] = {
-                "scene_number": s_idx,
-                "narration": narr,
-                "image_prompt": img_p,
-                "motion": mot,
-            }
-            if is_antes_hoje:
-                era = str(sc.get("era") or ("hook" if s_idx == 1 else ("antes" if s_idx % 2 == 0 else "hoje"))).lower()
-                if era not in ("hook", "antes", "hoje"):
-                    era = "hook" if s_idx == 1 else ("antes" if s_idx % 2 == 0 else "hoje")
-                shot_role = str(sc.get("shot_role") or ("host" if era in ("hook", "antes") else "broll")).lower()
-                if shot_role not in ("host", "broll"):
-                    shot_role = "host" if era in ("hook", "antes") else "broll"
-                veo_p = str(sc.get("veo_flow_prompt") or "").strip() or _build_veo_flow_scene_prompt(
-                    img_p, narr, char_bible, shot_role=shot_role, era=era, language=language
+                mot = "zoom_in"
+            veo_p = str(first_sc.get("veo_flow_prompt") or "").strip() or _build_veo_flow_scene_prompt(
+                img_p,
+                joined_narr,
+                char_bible,
+                shot_role="host" if genre == "nostalgia_retro" else "broll",
+                era="hook",
+                language=language,
+            )
+            if joined_narr:
+                clean_scenes.append(
+                    {
+                        "scene_number": 1,
+                        "narration": joined_narr,
+                        "image_prompt": img_p,
+                        "veo_flow_prompt": veo_p,
+                        "motion": mot,
+                    }
                 )
-                sc_obj["era"] = era
-                sc_obj["shot_role"] = shot_role
-                sc_obj["veo_flow_prompt"] = veo_p
-            clean_scenes.append(sc_obj)
+        else:
+            for s_idx, sc in enumerate(raw_scenes, start=1):
+                narr = str(sc.get("narration") or "").strip()
+                if not narr:
+                    continue
+                mot = str(sc.get("motion") or motions[(s_idx - 1) % len(motions)]).lower()
+                if mot not in ("zoom_in", "zoom_out", "pan_left", "pan_right"):
+                    mot = motions[(s_idx - 1) % len(motions)]
+                img_p = str(sc.get("image_prompt") or f"Cinematic dramatic scene: {narr}").strip()
+
+                sc_obj: dict[str, Any] = {
+                    "scene_number": s_idx,
+                    "narration": narr,
+                    "image_prompt": img_p,
+                    "motion": mot,
+                }
+                if is_antes_hoje:
+                    era = str(sc.get("era") or ("hook" if s_idx == 1 else ("antes" if s_idx % 2 == 0 else "hoje"))).lower()
+                    if era not in ("hook", "antes", "hoje"):
+                        era = "hook" if s_idx == 1 else ("antes" if s_idx % 2 == 0 else "hoje")
+                    shot_role = str(sc.get("shot_role") or ("host" if era in ("hook", "antes") else "broll")).lower()
+                    if shot_role not in ("host", "broll"):
+                        shot_role = "host" if era in ("hook", "antes") else "broll"
+                    veo_p = str(sc.get("veo_flow_prompt") or "").strip() or _build_veo_flow_scene_prompt(
+                        img_p, narr, char_bible, shot_role=shot_role, era=era, language=language
+                    )
+                    sc_obj["era"] = era
+                    sc_obj["shot_role"] = shot_role
+                    sc_obj["veo_flow_prompt"] = veo_p
+                clean_scenes.append(sc_obj)
         if not clean_scenes:
             continue
         clean_chapters.append(
             {
                 "chapter_number": int(ch.get("chapter_number") or idx),
-                "title": str(ch.get("title") or f"Parte {idx}").strip(),
+                "title": str(ch.get("title") or (str(parsed.get("series_title") or "Vídeo Único") if is_single_shot else f"Parte {idx}")).strip(),
                 "hook": str(ch.get("hook") or clean_scenes[0]["narration"][:90]).strip(),
                 "cliffhanger": str(ch.get("cliffhanger") or clean_scenes[-1]["narration"][:90]).strip(),
                 "caption": str(ch.get("caption") or f"Parte {idx} — {ch.get('title', '')}").strip(),
@@ -1526,6 +1656,7 @@ def generate_series_script(
             }
         )
 
+    eff_script_format = "single_shot" if is_single_shot else ("antes_hoje_host" if is_antes_hoje else "standard")
     series_obj = {
         "id": f"ser_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:5]}",
         "series_title": str(parsed.get("series_title") or premise[:60]).strip(),
@@ -1535,7 +1666,7 @@ def generate_series_script(
         "visual_style": visual_style,
         "cta_mode": cta_mode,
         "target_duration": target_duration,
-        "script_format": "antes_hoje_host" if is_antes_hoje else "standard",
+        "script_format": eff_script_format,
         "character_bible": char_bible,
         "host_anchor_prompt": host_anchor_prompt,
         "chapters": clean_chapters,
@@ -3120,11 +3251,23 @@ def render_series_chapter(
         capture_output=True,
     )
 
+    is_single_video = len(chapters) == 1 and (
+        series.get("script_format") == "single_shot" or len(scenes) == 1
+    )
+    clip_title = (
+        str(chapter.get("title") or series.get("series_title") or "Vídeo IA").strip()
+        if is_single_video
+        else f"{series.get('series_title', 'Série IA')} — {chapter.get('title', f'Parte {chapter_number}')}"
+    )
     clip_record: dict[str, Any] = {
         "id": clip_id,
-        "title": f"{series.get('series_title', 'Série IA')} — {chapter.get('title', f'Parte {chapter_number}')}",
+        "title": clip_title,
         "hook": chapter.get("hook", ""),
-        "reason": f"Série IA ({_genre_info(series.get('genre', 'novela'))['label']}) · Capítulo {chapter_number} · Visual: {', '.join(sorted(used_engines))}",
+        "reason": (
+            f"Vídeo Único IA ({_genre_info(series.get('genre', 'novela'))['label']}) · Visual: {', '.join(sorted(used_engines))}"
+            if is_single_video
+            else f"Série IA ({_genre_info(series.get('genre', 'novela'))['label']}) · Capítulo {chapter_number} · Visual: {', '.join(sorted(used_engines))}"
+        ),
         "key_quote": chapter.get("cliffhanger", ""),
         "score": 96,
         "mode": "ai_series",

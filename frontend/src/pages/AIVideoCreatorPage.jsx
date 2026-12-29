@@ -24,6 +24,8 @@ import {
   Zap,
   Shuffle,
   Dices,
+  Plus,
+  Minimize2,
 } from 'lucide-react'
 import { api } from '../api/client'
 import PageGuideBanner from '../components/PageGuideBanner'
@@ -151,11 +153,16 @@ export default function AIVideoCreatorPage({
 
   const syncRenderDefaultsForSeries = (ser) => {
     if (!ser) return
+    const isSingle = ser.script_format === 'single_shot' || ((ser.chapters || []).length === 1 && ((ser.chapters?.[0]?.scenes || []).length === 1))
     const isVlog = ser.script_format === 'antes_hoje_host' || ser.visual_style === 'retro_vlog_golden'
     const hasUploadedVideos = (ser.chapters || []).some((c) =>
       (c.scenes || []).some((s) => Boolean(s.custom_video_file))
     )
-    if (isVlog) {
+    if (isSingle) {
+      setShowBadge(false)
+      setTransitionMode('hard_cut')
+      if (hasUploadedVideos) setUseClipAudio(true)
+    } else if (isVlog) {
       setUseClipAudio(true)
       setTransitionMode('hard_cut')
       setBurnSubtitles(false)
@@ -225,12 +232,39 @@ export default function AIVideoCreatorPage({
     return () => clearInterval(id)
   }, [renderStatus?.running])
 
+  const selectProductionFormat = (mode) => {
+    if (mode === 'single_shot') {
+      setScriptFormat('single_shot')
+      setNumChapters(1)
+      if (targetDuration > 45 || targetDuration === 55) setTargetDuration(15)
+      setShowBadge(false)
+      setTransitionMode('hard_cut')
+      notify('🎬 Modo Vídeo Único (1 cena contínua, sem particionar) ativado!')
+    } else if (mode === 'antes_hoje_host') {
+      activateRetroAntesHojeMode()
+    } else {
+      setScriptFormat('standard')
+      if (numChapters === 1) setNumChapters(3)
+      if (targetDuration < 20) setTargetDuration(45)
+      if (visualStyle === 'retro_vlog_golden') setVisualStyle('vhs_90s')
+      setTransitionMode('xfade')
+      notify('🎞️ Modo Série / Cenas ativado!')
+    }
+  }
+
   const applyReadyPrompt = (tpl) => {
     const isVlog = tpl.script_format === 'antes_hoje_host' || tpl.visual_style === 'retro_vlog_golden'
+    const keepSingle = scriptFormat === 'single_shot' && !isVlog
     setGenre(tpl.genre)
     setPremise(tpl.premise)
-    setNumChapters(tpl.chapters || (isVlog ? 1 : 3))
     setVisualStyle(tpl.visual_style || 'cinematic')
+    if (keepSingle) {
+      setNumChapters(1)
+      setCtaMode(tpl.cta_mode === 'follow_next' ? 'comment_debate' : (tpl.cta_mode || 'none'))
+      notify(`🎬 Prompt "${tpl.title}" carregado no modo Vídeo Único (1 cena sem cortes)!`)
+      return
+    }
+    setNumChapters(tpl.chapters || (isVlog ? 1 : 3))
     setScriptFormat(isVlog ? 'antes_hoje_host' : 'standard')
     setCtaMode(tpl.cta_mode || (isVlog ? 'none' : 'follow_next'))
     if (isVlog) {
@@ -381,22 +415,25 @@ export default function AIVideoCreatorPage({
       notify('Escolha um Prompt Pré-Pronto acima ou digite a ideia da sua história.', 'error')
       return
     }
-    const effFormat =
-      scriptFormat === 'antes_hoje_host' || (genre === 'nostalgia_retro' && visualStyle === 'retro_vlog_golden')
-        ? 'antes_hoje_host'
-        : 'standard'
+    const isSingle = scriptFormat === 'single_shot'
+    const effFormat = isSingle
+      ? 'single_shot'
+      : scriptFormat === 'antes_hoje_host' || (genre === 'nostalgia_retro' && visualStyle === 'retro_vlog_golden')
+      ? 'antes_hoje_host'
+      : 'standard'
     setGeneratingScript(true)
     try {
       const res = await api.generateAiSeriesScript({
         premise: premise.trim(),
         genre,
-        num_chapters: Number(numChapters),
+        num_chapters: isSingle ? 1 : Number(numChapters),
         target_duration: Number(targetDuration),
         language,
         visual_style: visualStyle,
         cta_mode: ctaMode,
         extra_instructions: extraInstructions,
         script_format: effFormat,
+        scenes_per_chapter: isSingle ? 1 : null,
       })
       const created = res.series
       setActiveSeries(created)
@@ -406,7 +443,12 @@ export default function AIVideoCreatorPage({
 
       if (autoRenderAll && created?.chapters?.length) {
         const isVlog = created.script_format === 'antes_hoje_host'
-        notify(`Roteiro criado (${created.chapters.length} cap.)! Iniciando renderização automática 9:16...`)
+        const createdSingle = created.script_format === 'single_shot'
+        notify(
+          createdSingle
+            ? '🎬 Roteiro de vídeo único pronto! Iniciando renderização 9:16...'
+            : `Roteiro criado (${created.chapters.length} cap.)! Iniciando renderização automática 9:16...`
+        )
         const rRes = await api.renderAiSeries(created.id, {
           chapter_numbers: created.chapters.map((c) => c.chapter_number),
           voice,
@@ -415,16 +457,18 @@ export default function AIVideoCreatorPage({
           bg_music_filename: bgMusic || null,
           bg_music_volume: Number(bgMusicVol),
           burn_subtitles: isVlog ? false : burnSubtitles,
-          show_chapter_badge: isVlog ? false : showBadge,
+          show_chapter_badge: (isVlog || createdSingle) ? false : showBadge,
           force_regenerate_images: false,
           use_clip_audio: isVlog ? true : useClipAudio,
-          transition_mode: isVlog ? 'hard_cut' : transitionMode,
+          transition_mode: (isVlog || createdSingle) ? 'hard_cut' : transitionMode,
         })
         setRenderStatus(rRes.status)
       } else {
         const scCnt = created?.chapters?.[0]?.scenes?.length || 0
         notify(
-          created?.script_format === 'antes_hoje_host'
+          created?.script_format === 'single_shot'
+            ? '🎬 Roteiro de Vídeo Único (1 cena sem cortes) criado! Revise, gere no Flow ou clique em Renderizar Vídeo Único.'
+            : created?.script_format === 'antes_hoje_host'
             ? `🎬 Roteiro Antes × Hoje criado (${scCnt} cenas × ~4s + Prompt Foto-Âncora + Prompts Veo 3 Lip-Sync)!`
             : `Roteiro criado com ${created.chapters?.length || 0} capítulo(s)! Revise ou clique em Renderizar.`
         )
@@ -777,6 +821,82 @@ export default function AIVideoCreatorPage({
     })
   }
 
+  const mergeChapterIntoSingleScene = (chIdx) => {
+    setActiveSeries((prev) => {
+      if (!prev) return prev
+      const nextChs = prev.chapters.map((c, i) => {
+        if (i !== chIdx) return c
+        const scs = c.scenes || []
+        if (scs.length <= 1) return c
+        const combinedNarration = scs
+          .map((s) => String(s.narration || '').trim())
+          .filter(Boolean)
+          .join(' ')
+        const first = scs[0]
+        return {
+          ...c,
+          scenes: [
+            {
+              ...first,
+              scene_number: 1,
+              narration: combinedNarration,
+              era: undefined,
+            },
+          ],
+        }
+      })
+      return {
+        ...prev,
+        script_format: nextChs.length === 1 ? 'single_shot' : prev.script_format,
+        chapters: nextChs,
+      }
+    })
+    setShowBadge(false)
+    setTransitionMode('hard_cut')
+    notify('Cenas unificadas em 1 único vídeo contínuo (1 cena)! Clique em Salvar ou Renderizar.')
+  }
+
+  const addSceneToChapter = (chIdx) => {
+    setActiveSeries((prev) => {
+      if (!prev) return prev
+      const nextChs = prev.chapters.map((c, i) => {
+        if (i !== chIdx) return c
+        const scs = c.scenes || []
+        const nextNum = scs.length + 1
+        const last = scs[scs.length - 1]
+        return {
+          ...c,
+          scenes: [
+            ...scs,
+            {
+              scene_number: nextNum,
+              narration: '',
+              image_prompt: last?.image_prompt || '',
+              motion: ['zoom_in', 'pan_right', 'zoom_out', 'pan_left'][(nextNum - 1) % 4],
+            },
+          ],
+        }
+      })
+      return { ...prev, chapters: nextChs }
+    })
+  }
+
+  const removeSceneFromChapter = (chIdx, scIdx) => {
+    setActiveSeries((prev) => {
+      if (!prev) return prev
+      const nextChs = prev.chapters.map((c, i) => {
+        if (i !== chIdx) return c
+        const scs = c.scenes || []
+        if (scs.length <= 1) return c
+        const filtered = scs
+          .filter((_, j) => j !== scIdx)
+          .map((s, idx) => ({ ...s, scene_number: idx + 1 }))
+        return { ...c, scenes: filtered }
+      })
+      return { ...prev, chapters: nextChs }
+    })
+  }
+
   const currentGenreObj = (presets.genres || []).find((g) => g.id === genre)
   const retroCategories = presets.retro_categories || [
     { id: 'all', label: 'Tudo Retrô & Vintage' },
@@ -913,11 +1033,54 @@ export default function AIVideoCreatorPage({
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold flex items-center gap-2">
                 <Wand2 className="w-4 h-4 text-violet-400" />
-                1. Criar Roteiro de Novela / Série IA
+                1. Criar Roteiro ou Vídeo Único IA
               </h2>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-600/50 text-emerald-300">
                 100% Original
               </span>
+            </div>
+
+            {/* Seletor de Formato: Vídeo Único (1 cena) vs Série em Cenas vs Vlog Antes × Hoje */}
+            <div className="space-y-1.5">
+              <label className="block text-xs text-zinc-400">Formato de Produção</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => selectProductionFormat('single_shot')}
+                  className={`px-2 py-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all text-center ${
+                    scriptFormat === 'single_shot'
+                      ? 'bg-[#FF5A36]/20 border-[#FF5A36] text-white shadow-sm'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  🎬 Vídeo Único
+                  <div className="text-[9px] font-normal opacity-80 mt-0.5">1 cena · sem cortes</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectProductionFormat('standard')}
+                  className={`px-2 py-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all text-center ${
+                    scriptFormat === 'standard'
+                      ? 'bg-violet-600/20 border-violet-500 text-white shadow-sm'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  🎞️ Série / Cenas
+                  <div className="text-[9px] font-normal opacity-80 mt-0.5">Partes 1, 2, 3...</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectProductionFormat('antes_hoje_host')}
+                  className={`px-2 py-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-all text-center ${
+                    scriptFormat === 'antes_hoje_host'
+                      ? 'bg-amber-500/20 border-amber-500 text-amber-100 shadow-sm'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  🔥 Antes × Hoje
+                  <div className="text-[9px] font-normal opacity-80 mt-0.5">13 cenas · Veo 3</div>
+                </button>
+              </div>
             </div>
 
             {/* Gêneros que convertem */}
@@ -933,10 +1096,10 @@ export default function AIVideoCreatorPage({
                       setSuggestedIdeas([])
                       if (g.id === 'nostalgia_retro') {
                         if (scriptFormat !== 'antes_hoje_host') {
-                          setVisualStyle('vhs_90s')
+                          setVisualStyle(scriptFormat === 'single_shot' ? 'retro_vlog_golden' : 'vhs_90s')
                           setCtaMode('comment_debate')
                         }
-                      } else {
+                      } else if (scriptFormat === 'antes_hoje_host') {
                         setScriptFormat('standard')
                       }
                     }}
@@ -1152,18 +1315,26 @@ export default function AIVideoCreatorPage({
             {/* Capítulos, Idioma, Duração */}
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Capítulos (Série)</label>
-                <select
-                  value={numChapters}
-                  onChange={(e) => setNumChapters(Number(e.target.value))}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs font-semibold"
-                >
-                  {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-                    <option key={n} value={n}>
-                      {n === 1 ? '1 vídeo único' : `${n} capítulos`}
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  {scriptFormat === 'single_shot' ? 'Estrutura' : 'Capítulos (Série)'}
+                </label>
+                {scriptFormat === 'single_shot' ? (
+                  <div className="w-full bg-[#FF5A36]/15 border border-[#FF5A36]/45 rounded-xl px-2.5 py-2 text-xs font-bold text-[#FFB19C] text-center">
+                    1 vídeo · 1 cena
+                  </div>
+                ) : (
+                  <select
+                    value={numChapters}
+                    onChange={(e) => setNumChapters(Number(e.target.value))}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs font-semibold"
+                  >
+                    {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                      <option key={n} value={n}>
+                        {n === 1 ? '1 vídeo único' : `${n} capítulos`}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Idioma</label>
@@ -1178,18 +1349,32 @@ export default function AIVideoCreatorPage({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Duração/cap.</label>
+                <label className="block text-[11px] text-zinc-400 mb-1">
+                  {scriptFormat === 'single_shot' ? 'Duração do vídeo' : 'Duração/cap.'}
+                </label>
                 <select
                   value={targetDuration}
                   onChange={(e) => setTargetDuration(Number(e.target.value))}
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs"
                 >
-                  <option value={20}>~20s (3 cenas · Meme Rápido)</option>
-                  <option value={25}>~25s (3 cenas · Humor Curto)</option>
-                  <option value={30}>~30s (4 cenas)</option>
-                  <option value={45}>~45s (5 cenas · ou 11 no Vlog)</option>
-                  <option value={55}>~55s (13 cenas × 4s · Vlog Antes × Hoje)</option>
-                  <option value={60}>~60s (6 cenas · ou 13 no Vlog)</option>
+                  {scriptFormat === 'single_shot' ? (
+                    <>
+                      <option value={8}>~8s (1 clipe Veo 3 / Flow)</option>
+                      <option value={15}>~15s (1 cena · Reels curto)</option>
+                      <option value={25}>~25s (1 cena contínua)</option>
+                      <option value={35}>~35s (1 cena)</option>
+                      <option value={45}>~45s (1 cena longa)</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value={20}>~20s (3 cenas · Meme Rápido)</option>
+                      <option value={25}>~25s (3 cenas · Humor Curto)</option>
+                      <option value={30}>~30s (4 cenas)</option>
+                      <option value={45}>~45s (5 cenas · ou 11 no Vlog)</option>
+                      <option value={55}>~55s (13 cenas × 4s · Vlog Antes × Hoje)</option>
+                      <option value={60}>~60s (6 cenas · ou 13 no Vlog)</option>
+                    </>
+                  )}
                 </select>
               </div>
             </div>
@@ -1252,7 +1437,11 @@ export default function AIVideoCreatorPage({
                 className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer shadow-lg shadow-violet-600/20"
               >
                 {generatingScript ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
-                Piloto Automático ({numChapters} cap.)
+                {scriptFormat === 'single_shot'
+                  ? 'Piloto Automático (1 vídeo único)'
+                  : numChapters === 1
+                  ? 'Piloto Automático (1 vídeo)'
+                  : `Piloto Automático (${numChapters} cap.)`}
               </button>
             </div>
           </div>
@@ -1603,7 +1792,11 @@ export default function AIVideoCreatorPage({
                     ) : (
                       <Play className="w-4 h-4" />
                     )}
-                    Renderizar Série Completa ({activeSeries.chapters?.length || 0} capítulos) em 9:16
+                    {(activeSeries.chapters?.length || 0) === 1
+                      ? (activeSeries.chapters?.[0]?.scenes?.length || 0) === 1
+                        ? 'Renderizar Vídeo Único (1 cena) em 9:16'
+                        : 'Renderizar Vídeo Completo em 9:16'
+                      : `Renderizar Série Completa (${activeSeries.chapters?.length || 0} capítulos) em 9:16`}
                   </button>
                 </div>
               </div>
@@ -1612,6 +1805,10 @@ export default function AIVideoCreatorPage({
               <div className="space-y-3">
                 {(activeSeries.chapters || []).map((ch, chIdx) => {
                   const isOpen = expandedCh === ch.chapter_number
+                  const isSingleVideoCh =
+                    (activeSeries.chapters?.length || 0) === 1 &&
+                    (activeSeries.script_format === 'single_shot' || (ch.scenes?.length || 0) === 1)
+                  const scCount = ch.scenes?.length || 0
                   return (
                     <div
                       key={ch.chapter_number}
@@ -1622,15 +1819,15 @@ export default function AIVideoCreatorPage({
                         className="p-4 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-zinc-800/40"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="px-2.5 py-1 rounded-lg bg-violet-600/25 border border-violet-500/40 text-violet-200 text-xs font-bold shrink-0">
-                            Parte {ch.chapter_number}
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FF5A36]/20 border border-[#FF5A36]/45 text-[#FFB19C] text-xs font-bold shrink-0">
+                            {isSingleVideoCh ? 'Vídeo Único' : `Parte ${ch.chapter_number}`}
                           </span>
                           <div className="min-w-0">
                             <div className="text-sm font-semibold text-zinc-100 truncate">
                               {ch.title}
                             </div>
                             <div className="text-[11px] text-zinc-400 truncate">
-                              {ch.scenes?.length || 0} cenas · Gancho: {ch.hook}
+                              {scCount === 1 ? '1 cena contínua (sem cortes)' : `${scCount} cenas`} · Gancho: {ch.hook}
                             </div>
                           </div>
                         </div>
@@ -1642,11 +1839,11 @@ export default function AIVideoCreatorPage({
                               e.stopPropagation()
                               copyFlowPromptsForChapter(ch)
                             }}
-                            title="Copiar prompts deste capítulo formatados com a Bíblia dos Personagens para colar no Google Flow"
+                            title="Copiar prompt(s) deste vídeo para colar no Google Flow"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold cursor-pointer"
                           >
                             <Copy className="w-3 h-3" />
-                            Prompts Flow
+                            {scCount === 1 ? 'Prompt Flow' : 'Prompts Flow'}
                           </button>
                           {ch.rendered_clip_id && (
                             <>
@@ -1675,10 +1872,10 @@ export default function AIVideoCreatorPage({
                               e.stopPropagation()
                               handleStartRender([ch.chapter_number])
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FF5A36] hover:bg-[#e84c2a] disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
                           >
                             <Play className="w-3 h-3" />
-                            Renderizar Parte {ch.chapter_number}
+                            {isSingleVideoCh ? 'Renderizar Vídeo' : `Renderizar Parte ${ch.chapter_number}`}
                           </button>
                           {isOpen ? (
                             <ChevronUp className="w-4 h-4 text-zinc-400" />
@@ -1692,7 +1889,9 @@ export default function AIVideoCreatorPage({
                         <div className="p-4 pt-0 space-y-3 border-t border-zinc-800/80">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
                             <div>
-                              <label className="block text-[11px] text-zinc-400 mb-1">Título do Capítulo</label>
+                              <label className="block text-[11px] text-zinc-400 mb-1">
+                                {isSingleVideoCh ? 'Título do Vídeo' : 'Título do Capítulo'}
+                              </label>
                               <input
                                 type="text"
                                 value={ch.title || ''}
@@ -1723,14 +1922,16 @@ export default function AIVideoCreatorPage({
                                   disabled={uploadingSceneKey === `dl_${ch.chapter_number}_video`}
                                   onClick={() => handleImportFromDownloads(ch.chapter_number, 'video')}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold cursor-pointer"
-                                  title="Puxa automaticamente os últimos vídeos MP4 baixados do Google Flow na sua pasta Downloads e distribui nas Cenas 1..N"
+                                  title="Puxa automaticamente os últimos vídeos MP4 baixados do Google Flow na sua pasta Downloads"
                                 >
                                   {uploadingSceneKey === `dl_${ch.chapter_number}_video` ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />
                                   ) : (
                                     <Zap className="w-3 h-3" />
                                   )}
-                                  Puxar {ch.scenes?.length || 0} Vídeos de Downloads (Flow)
+                                  {scCount === 1
+                                    ? 'Puxar Vídeo de Downloads (Flow)'
+                                    : `Puxar ${scCount} Vídeos de Downloads (Flow)`}
                                 </button>
                                 <button
                                   type="button"
@@ -1744,7 +1945,9 @@ export default function AIVideoCreatorPage({
                                   ) : (
                                     <ImageIcon className="w-3 h-3" />
                                   )}
-                                  Puxar {ch.scenes?.length || 0} Fotos de Downloads (Nano Banana)
+                                  {scCount === 1
+                                    ? 'Puxar Foto de Downloads (Nano Banana)'
+                                    : `Puxar ${scCount} Fotos de Downloads (Nano Banana)`}
                                 </button>
                                 <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold cursor-pointer">
                                   {uploadingSceneKey === `batch_${ch.chapter_number}` ? (
@@ -1752,10 +1955,10 @@ export default function AIVideoCreatorPage({
                                   ) : (
                                     <Upload className="w-3 h-3" />
                                   )}
-                                  Selecionar Lote (Cenas 1..{ch.scenes?.length || 0})
+                                  {scCount === 1 ? 'Subir 1 MP4 / Foto' : `Selecionar Lote (Cenas 1..${scCount})`}
                                   <input
                                     type="file"
-                                    multiple
+                                    multiple={scCount > 1}
                                     accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.webp"
                                     onChange={(e) => {
                                       const fl = e.target.files
@@ -1923,6 +2126,16 @@ export default function AIVideoCreatorPage({
                                         <option value="pan_right">Câmera: Pan Direita</option>
                                         <option value="pan_left">Câmera: Pan Esquerda</option>
                                       </select>
+                                      {(ch.scenes?.length || 0) > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => removeSceneFromChapter(chIdx, scIdx)}
+                                          title="Remover esta cena"
+                                          className="p-1 rounded-md bg-red-950/50 hover:bg-red-900/60 border border-red-800/50 text-red-300 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      )}
                                     </div>
                                   </div>
                                   <div className="flex gap-3 items-start">
@@ -1980,6 +2193,29 @@ export default function AIVideoCreatorPage({
                                 </div>
                               )
                             })}
+
+                            {/* Ações rápidas de estrutura: Unificar tudo em 1 vídeo contínuo OU Adicionar cena */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => addSceneToChapter(chIdx)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Adicionar Cena
+                              </button>
+                              {(ch.scenes?.length || 0) > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => mergeChapterIntoSingleScene(chIdx)}
+                                  title="Junta todas as falas em 1 única cena contínua (sem particionar)"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF5A36]/15 hover:bg-[#FF5A36]/25 border border-[#FF5A36]/45 text-[#FFB19C] text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Minimize2 className="w-3.5 h-3.5" />
+                                  Unificar tudo em 1 cena única (sem cortes)
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       )}

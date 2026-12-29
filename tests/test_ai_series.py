@@ -385,6 +385,90 @@ def test_retro_antes_hoje_veo3_lipsync_and_hard_cut_render(monkeypatch, tmp_path
         delete_series_project(series["id"])
 
 
+def test_single_shot_video_mode_no_scene_partitioning():
+    # 1. Mesmo se o LLM tentar devolver 2 cenas, script_format='single_shot' colapsa em EXATAMENTE 1 capítulo e 1 cena contínua!
+    series = generate_series_script(
+        premise="Um pôr do sol nostálgico na rua de paralelepípedo do Brasil nos anos 90.",
+        genre="nostalgia_retro",
+        num_chapters=3,
+        target_duration=8,
+        language="pt",
+        visual_style="retro_vlog_golden",
+        cta_mode="none",
+        script_format="single_shot",
+        scenes_per_chapter=1,
+        ai_cfg={},
+        llm_fn=lambda u, s, c: {
+            "series_title": "Tarde Dourada 1995",
+            "character_bible": "Lucas 19yo Brazilian",
+            "chapters": [
+                {
+                    "chapter_number": 1,
+                    "title": "Tarde Dourada 1995",
+                    "scenes": [
+                        {"scene_number": 1, "narration": "Saudade daquela tarde dourada na rua.", "image_prompt": "Golden hour street in Brazil", "motion": "zoom_in"},
+                        {"scene_number": 2, "narration": "Sem celular, só amigos e risadas.", "image_prompt": "Kids playing", "motion": "pan_left"},
+                    ],
+                }
+            ],
+        },
+    )
+    clip_id = None
+    try:
+        assert series["script_format"] == "single_shot"
+        assert len(series["chapters"]) == 1
+        ch = series["chapters"][0]
+        assert len(ch["scenes"]) == 1
+        assert "Saudade daquela tarde dourada" in ch["scenes"][0]["narration"]
+        assert "Sem celular, só amigos" in ch["scenes"][0]["narration"]
+        assert ch["scenes"][0].get("veo_flow_prompt")
+
+        # 2. Render real de 1 cena única sem selo "PARTE 1"
+        rec = render_series_chapter(
+            series=series,
+            chapter_number=1,
+            image_engine="cinematic_card",
+            bg_music_filename=None,
+            burn_subtitles=False,
+            show_chapter_badge=False,
+            transition_mode="hard_cut",
+        )
+        clip_id = rec["id"]
+        assert "Parte 1" not in rec["title"]
+        out_mp4 = CLIPS_DIR / f"{clip_id}.mp4"
+        assert out_mp4.exists()
+        meta = probe_video(out_mp4)
+        assert meta["width"] == 1080
+        assert meta["height"] == 1920
+    finally:
+        if clip_id:
+            client.delete(f"/api/clips/{clip_id}")
+        delete_series_project(series["id"])
+
+    # 3. API REST aceita target_duration=8 e script_format='single_shot' + scenes_per_chapter=1
+    r = client.post(
+        "/api/ai-series/generate-script",
+        json={
+            "premise": "Vídeo curto único sobre café coado na casa da avó",
+            "genre": "nostalgia_retro",
+            "num_chapters": 1,
+            "target_duration": 8,
+            "visual_style": "retro_vlog_golden",
+            "script_format": "single_shot",
+            "scenes_per_chapter": 1,
+        },
+    )
+    assert r.status_code == 200
+    s_rest = r.json()["series"]
+    try:
+        assert s_rest["script_format"] == "single_shot"
+        assert len(s_rest["chapters"]) == 1
+        assert len(s_rest["chapters"][0]["scenes"]) == 1
+    finally:
+        delete_series_project(s_rest["id"])
+
+
+
 
 
 

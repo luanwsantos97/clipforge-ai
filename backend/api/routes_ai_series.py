@@ -33,12 +33,13 @@ class SeriesGenerateScriptRequest(BaseModel):
     premise: str = Field(..., min_length=4)
     genre: str = Field(default="novela")
     num_chapters: int = Field(default=3, ge=1, le=10)
-    target_duration: int = Field(default=45, ge=20, le=90)
+    target_duration: int = Field(default=45, ge=5, le=90)
     language: str = Field(default="pt")
     visual_style: str = Field(default="cinematic")
     cta_mode: str = Field(default="follow_next")
     extra_instructions: str = Field(default="")
     script_format: str = Field(default="standard")
+    scenes_per_chapter: int | None = Field(default=None, ge=1, le=15)
 
 
 class SeriesRenderRequest(BaseModel):
@@ -113,6 +114,7 @@ def create_series_script(req: SeriesGenerateScriptRequest) -> dict[str, Any]:
             cta_mode=req.cta_mode,
             extra_instructions=req.extra_instructions,
             script_format=req.script_format,
+            scenes_per_chapter=req.scenes_per_chapter,
             ai_cfg=load_settings()["ai"],
         )
         return {"series": series}
