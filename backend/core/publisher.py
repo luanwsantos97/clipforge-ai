@@ -1,6 +1,8 @@
 """Publicação oficial multi-plataforma (Instagram Reels, Facebook Page, TikTok e YouTube Shorts) + Agendador em lote."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import shutil
 import subprocess
@@ -10,6 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -32,6 +35,311 @@ PUBLISHED_HISTORY_FILE = DATA_DIR / "published_history.json"
 GRAPH_VERSION = "v21.0"
 
 _sched_lock = threading.Lock()
+
+# ---------------------------------------------------------------------------
+# Proxy de Publicação (Por Página + Fallback Global + Bloqueio Anti-Vazamento)
+# ---------------------------------------------------------------------------
+
+_ALLOWED_PROXY_SCHEMES = {"http", "https", "socks5", "socks5h", "socks4"}
+_active_proxy_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "clipforge_publish_proxy", default=None
+)
+_active_proxy_source_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "clipforge_publish_proxy_source", default="direct"
+)
+
+
+def normalize_proxy_url(raw: str | None) -> str:
+    """Aceita todos os formatos comuns copiados de provedores de proxy e normaliza para URL httpx válida:
+    - http://user:pass@ip:port  /  https://...  /  socks5://user:pass@ip:port  /  socks5h://...
+    - user:pass@ip:port
+    - ip:port:user:pass  (padrão Proxy-Seller / IPRoyal / Webshare)
+    - ip:port
+    """
+    s = (raw or "").strip()
+    if not s:
+        return ""
+
+    if "://" in s:
+        parsed = urlsplit(s)
+        scheme = (parsed.scheme or "").lower()
+        if scheme not in _ALLOWED_PROXY_SCHEMES or not parsed.hostname:
+            raise ValueError(
+                "Proxy inválido. Use http://, https:// ou socks5:// seguido de usuario:senha@ip:porta."
+            )
+        return s
+
+    parts = s.split(":", 3)
+    if (
+        len(parts) == 4
+        and parts[0].strip()
+        and "@" not in parts[0]
+        and parts[1].strip().isdigit()
+    ):
+        host, port, user, pwd = parts[0].strip(), parts[1].strip(), parts[2], parts[3]
+        return f"http://{quote(user, safe='')}:{quote(pwd, safe='')}@{host}:{port}"
+
+    if "@" in s:
+        candidate = f"http://{s}"
+        parsed = urlsplit(candidate)
+        if not parsed.hostname:
+            raise ValueError("Proxy inválido. Exemplo: usuario:senha@ip:porta")
+        return candidate
+
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip().isdigit():
+        return f"http://{parts[0].strip()}:{parts[1].strip()}"
+
+    raise ValueError(
+        "Formato de proxy não reconhecido. Use http://usuario:senha@ip:porta, "
+        "socks5://usuario:senha@ip:porta ou ip:porta:usuario:senha."
+    )
+
+
+def mask_proxy_url(proxy_url: str | None) -> str:
+    """Oculta a senha do proxy para exibir com segurança em logs, badges e mensagens de erro."""
+    s = (proxy_url or "").strip()
+    if not s:
+        return ""
+    try:
+        parsed = urlsplit(s)
+        scheme = parsed.scheme or "http"
+        host = parsed.hostname or "?"
+        port = f":{parsed.port}" if parsed.port else ""
+        if parsed.username:
+            return f"{scheme}://{parsed.username}:***@{host}{port}"
+        return f"{scheme}://{host}{port}"
+    except Exception:
+        return "proxy-configurado"
+
+
+def resolve_publish_proxy(
+    profile: dict[str, Any] | None = None,
+    explicit_proxy: str | None = None,
+) -> tuple[str | None, str]:
+    """Resolve qual proxy deve ser usado na publicação.
+    Prioridade: explicit_proxy -> profile['proxy_url'] (dedicado da página) -> settings['safety']['publish_proxy_url'] (global) -> direto.
+    """
+    if explicit_proxy is not None and str(explicit_proxy).strip():
+        return normalize_proxy_url(str(explicit_proxy)), "explicit"
+
+    if isinstance(profile, dict):
+        prof_raw = str(profile.get("proxy_url") or "").strip()
+        if prof_raw:
+            return normalize_proxy_url(prof_raw), "profile"
+
+    try:
+        safety = (load_settings().get("safety") or {})
+        glob_raw = str(safety.get("publish_proxy_url") or "").strip()
+        if glob_raw:
+            return normalize_proxy_url(glob_raw), "global"
+    except Exception:
+        pass
+
+    return None, "direct"
+
+
+def _is_publish_proxy_strict() -> bool:
+    try:
+        safety = (load_settings().get("safety") or {})
+        return bool(safety.get("publish_proxy_strict", True))
+    except Exception:
+        return True
+
+
+@contextlib.contextmanager
+def _publish_proxy_context(
+    profile: dict[str, Any] | None = None,
+    explicit_proxy: str | None = None,
+):
+    if profile is None and explicit_proxy is None and _active_proxy_var.get() is not None:
+        yield _active_proxy_var.get(), _active_proxy_source_var.get()
+        return
+    proxy_url, source = resolve_publish_proxy(profile=profile, explicit_proxy=explicit_proxy)
+    t_url = _active_proxy_var.set(proxy_url)
+    t_src = _active_proxy_source_var.set(source)
+    try:
+        yield proxy_url, source
+    finally:
+        _active_proxy_var.reset(t_url)
+        _active_proxy_source_var.reset(t_src)
+
+
+def _pub_request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+    """Executa requisição HTTP de publicação/API social respeitando o proxy ativo do contexto.
+    Sem proxy configurado: delega direto ao httpx.<method> (preservando compatibilidade total).
+    Com proxy configurado: roteia 100% via httpx.Client(proxy=...) e, se strict=True (padrão),
+    NUNCA vaza o IP real caso o proxy caia ou recuse autenticação.
+    """
+    proxy_url = _active_proxy_var.get()
+    if not proxy_url:
+        return getattr(httpx, method.lower())(url, **kwargs)
+
+    timeout = kwargs.pop("timeout", 30.0)
+    follow_redirects = kwargs.pop("follow_redirects", False)
+    try:
+        with httpx.Client(
+            proxy=proxy_url,
+            timeout=timeout,
+            follow_redirects=follow_redirects,
+        ) as cli:
+            return cli.request(method.upper(), url, **kwargs)
+    except (httpx.ProxyError, httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        if not _is_publish_proxy_strict():
+            return getattr(httpx, method.lower())(
+                url, timeout=timeout, follow_redirects=follow_redirects, **kwargs
+            )
+        masked = mask_proxy_url(proxy_url)
+        hint = ""
+        err_low = str(exc).lower()
+        if "407" in err_low or "authentication" in err_low:
+            hint = " (Erro 407: confira usuário e senha do proxy.)"
+        elif "socks" in err_low:
+            hint = " (Verifique se o provedor exige http:// em vez de socks5:// ou vice-versa.)"
+        raise RuntimeError(
+            f"Proxy de publicação ({masked}) falhou — envio abortado para proteger seu IP real!{hint} Detalhe: {exc}"
+        ) from exc
+
+
+def _pub_get(url: str, **kwargs: Any) -> httpx.Response:
+    return _pub_request("GET", url, **kwargs)
+
+
+def _pub_post(url: str, **kwargs: Any) -> httpx.Response:
+    return _pub_request("POST", url, **kwargs)
+
+
+def _pub_put(url: str, **kwargs: Any) -> httpx.Response:
+    return _pub_request("PUT", url, **kwargs)
+
+
+def test_publish_proxy(
+    proxy_url: str | None = None,
+    profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Testa conectividade do proxy (explícito, da página ou global), descobre o IP de saída,
+    país/cidade/ISP e compara com o IP direto local para comprovar isolamento real."""
+    try:
+        resolved, source = resolve_publish_proxy(profile=profile, explicit_proxy=proxy_url)
+    except ValueError as exc:
+        return {"ok": False, "source": "invalid", "message": str(exc)}
+
+    if not resolved:
+        return {
+            "ok": False,
+            "source": "direct",
+            "message": (
+                "Nenhum proxy configurado nesta página nem no Proxy Global. "
+                "Cole um proxy (ex.: http://usuario:senha@ip:porta, socks5://... ou ip:porta:usuario:senha) para testar."
+            ),
+        }
+
+    masked = mask_proxy_url(resolved)
+    t0 = time.perf_counter()
+    exit_ip = ""
+    country = ""
+    country_code = ""
+    city = ""
+    isp = ""
+
+    try:
+        with httpx.Client(proxy=resolved, timeout=15.0, follow_redirects=True) as cli:
+            r = cli.get("https://ipwho.is/")
+            if r.status_code == 200:
+                d = r.json()
+                if isinstance(d, dict) and d.get("ip"):
+                    exit_ip = str(d.get("ip") or "")
+                    country = str(d.get("country") or "")
+                    country_code = str(d.get("country_code") or "")
+                    city = str(d.get("city") or "")
+                    conn = d.get("connection") or {}
+                    isp = str(conn.get("isp") or conn.get("org") or "")
+            if not exit_ip:
+                r2 = cli.get("https://api.ipify.org?format=json")
+                if r2.status_code == 200:
+                    exit_ip = str((r2.json() or {}).get("ip") or "")
+    except httpx.ProxyError as exc:
+        err_low = str(exc).lower()
+        tip = (
+            "Usuário ou senha recusados pelo servidor proxy (HTTP 407)."
+            if ("407" in err_low or "auth" in err_low)
+            else "Não foi possível autenticar ou negociar túnel com o proxy."
+        )
+        return {
+            "ok": False,
+            "proxy_masked": masked,
+            "source": source,
+            "message": f"Falha no proxy ({masked}): {tip} Detalhe: {exc}",
+        }
+    except httpx.TimeoutException:
+        return {
+            "ok": False,
+            "proxy_masked": masked,
+            "source": source,
+            "message": (
+                f"Tempo esgotado (15s) ao conectar no proxy ({masked}). "
+                "Verifique IP, porta, protocolo (http:// vs socks5://) e se o IP está ativo no provedor."
+            ),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "proxy_masked": masked,
+            "source": source,
+            "message": f"Erro ao conectar no proxy ({masked}): {exc}",
+        }
+
+    latency_ms = int((time.perf_counter() - t0) * 1000)
+    if not exit_ip:
+        return {
+            "ok": False,
+            "proxy_masked": masked,
+            "source": source,
+            "message": f"Proxy ({masked}) respondeu, mas não foi possível ler o IP de saída.",
+        }
+
+    # Descobre IP real local (best-effort rápido) apenas para confirmar visualmente que o IP mudou
+    direct_ip = ""
+    try:
+        r_dir = httpx.get("https://api.ipify.org?format=json", timeout=4.0)
+        if r_dir.status_code == 200:
+            direct_ip = str((r_dir.json() or {}).get("ip") or "")
+    except Exception:
+        pass
+
+    ip_isolated = bool(exit_ip and (not direct_ip or exit_ip != direct_ip))
+    loc_parts = [p for p in [city, country_code or country] if p]
+    loc_txt = ", ".join(loc_parts)
+    isp_txt = f" · {isp}" if isp else ""
+    iso_txt = (
+        " · IP isolado da sua rede real ✓"
+        if (direct_ip and exit_ip != direct_ip)
+        else (" · Atenção: mesmo IP da sua rede local!" if direct_ip and exit_ip == direct_ip else "")
+    )
+    src_label = {"profile": "Proxy da Página", "global": "Proxy Global", "explicit": "Proxy informado"}.get(
+        source, "Proxy"
+    )
+    msg = (
+        f"{src_label} funcionando! IP de saída: {exit_ip}"
+        + (f" ({loc_txt})" if loc_txt else "")
+        + isp_txt
+        + f" · {latency_ms}ms"
+        + iso_txt
+    )
+
+    return {
+        "ok": True,
+        "proxy_masked": masked,
+        "source": source,
+        "exit_ip": exit_ip,
+        "direct_ip": direct_ip,
+        "ip_isolated": ip_isolated,
+        "country": country,
+        "country_code": country_code,
+        "city": city,
+        "isp": isp,
+        "latency_ms": latency_ms,
+        "message": msg,
+    }
 
 
 def _normalize_url_key(url: str) -> str:
@@ -298,7 +606,7 @@ def _upload_meta_temp_cover_url(cover_path: Path, fb_page_id: str, access_token:
         page_token, _ = _resolve_facebook_page_token(fb_page_id, access_token)
         mime = "image/png" if cover_path.suffix.lower() == ".png" else "image/jpeg"
         with cover_path.open("rb") as fh:
-            up = httpx.post(
+            up = _pub_post(
                 f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_page_id}/photos",
                 data={
                     "published": "false",
@@ -313,7 +621,7 @@ def _upload_meta_temp_cover_url(cover_path: Path, fb_page_id: str, access_token:
         photo_id = str(up.json().get("id") or "").strip()
         if not photo_id:
             return None
-        info = httpx.get(
+        info = _pub_get(
             f"https://graph.facebook.com/{GRAPH_VERSION}/{photo_id}",
             params={"fields": "images,source", "access_token": page_token},
             timeout=20.0,
@@ -572,7 +880,7 @@ def _resolve_instagram_business_id(
     # Tenta descobrir instagram_business_account ou connected_instagram_account a partir do ID informado (caso seja Facebook Page ID!)
     for cand_page in [x for x in (ig_id, fb_id) if x]:
         try:
-            r = httpx.get(
+            r = _pub_get(
                 f"{base}/{cand_page}",
                 params={
                     "fields": "id,name,instagram_business_account{id,username},connected_instagram_account{id,username}",
@@ -590,7 +898,7 @@ def _resolve_instagram_business_id(
 
     # Tenta também em /me/accounts (quando o token é User Token com páginas autorizadas)
     try:
-        r_acc = httpx.get(
+        r_acc = _pub_get(
             f"{base}/me/accounts",
             params={
                 "fields": "id,name,instagram_business_account{id,username},connected_instagram_account{id,username}",
@@ -769,7 +1077,7 @@ def _publish_instagram_reel(
         if audio_name and str(audio_name).strip():
             init_data_payload["audio_name"] = str(audio_name).strip()[:60]
 
-        init_resp = httpx.post(
+        init_resp = _pub_post(
             f"{base}/{ig_user_id}/media",
             data=init_data_payload,
             timeout=30.0,
@@ -788,7 +1096,7 @@ def _publish_instagram_reel(
                 retry_payload.pop("cover_url", None)
                 retried = True
             if retried:
-                init_resp = httpx.post(f"{base}/{ig_user_id}/media", data=retry_payload, timeout=30.0)
+                init_resp = _pub_post(f"{base}/{ig_user_id}/media", data=retry_payload, timeout=30.0)
 
         if init_resp.status_code >= 400:
             raise RuntimeError(f"Instagram init falhou ({init_resp.status_code}): {init_resp.text[:300]}")
@@ -799,7 +1107,7 @@ def _publish_instagram_reel(
             raise RuntimeError(f"Resposta inesperada ao iniciar upload no Instagram: {init_data}")
 
         video_bytes = cur_path.read_bytes()
-        u_resp = httpx.post(
+        u_resp = _pub_post(
             u_uri,
             headers={
                 "Authorization": f"OAuth {access_token}",
@@ -814,7 +1122,7 @@ def _publish_instagram_reel(
 
     def _container_is_finished(cid: str) -> bool:
         try:
-            st = httpx.get(
+            st = _pub_get(
                 f"{base}/{cid}",
                 params={"fields": "status_code,status", "access_token": access_token},
                 timeout=20.0,
@@ -860,7 +1168,7 @@ def _publish_instagram_reel(
         ready_to_publish = False
         last_status: dict[str, Any] = {}
         for _ in range(40):
-            st = httpx.get(
+            st = _pub_get(
                 f"{base}/{container_id}",
                 params={"fields": "status_code,status", "access_token": access_token},
                 timeout=20.0,
@@ -880,7 +1188,7 @@ def _publish_instagram_reel(
                 f"Instagram ainda não concluiu o processamento do vídeo após 2 minutos ({last_status}). Tente novamente."
             )
 
-        pub_resp = httpx.post(
+        pub_resp = _pub_post(
             f"{base}/{ig_user_id}/media_publish",
             data={"creation_id": container_id, "access_token": access_token},
             timeout=30.0,
@@ -901,7 +1209,7 @@ def _resolve_facebook_page_token(fb_page_id: str, access_token: str) -> tuple[st
     if not tok or not fb_page_id:
         return tok, False
     try:
-        r = httpx.get(
+        r = _pub_get(
             f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_page_id}",
             params={"fields": "access_token", "access_token": tok},
             timeout=15.0,
@@ -942,7 +1250,7 @@ def _publish_facebook_page_video(
         form_data["scheduled_publish_time"] = str(int(scheduled_publish_time))
 
     with video_path.open("rb") as f:
-        resp = httpx.post(
+        resp = _pub_post(
             url,
             data=form_data,
             files={"source": (video_path.name, f, "video/mp4")},
@@ -1011,7 +1319,7 @@ def _publish_tiktok_video(
             }
         }
 
-    init_resp = httpx.post(init_url, headers=headers, json=payload, timeout=30.0)
+    init_resp = _pub_post(init_url, headers=headers, json=payload, timeout=30.0)
     if init_resp.status_code >= 400:
         raise RuntimeError(f"TikTok init falhou ({init_resp.status_code}): {init_resp.text[:300]}")
     data = init_resp.json().get("data") or {}
@@ -1020,7 +1328,7 @@ def _publish_tiktok_video(
     if not upload_url:
         raise RuntimeError(f"TikTok não retornou upload_url: {init_resp.text[:300]}")
 
-    put_resp = httpx.put(
+    put_resp = _pub_put(
         upload_url,
         headers={
             "Content-Type": "video/mp4",
@@ -1035,7 +1343,7 @@ def _publish_tiktok_video(
 
 
 def _refresh_youtube_access_token(client_id: str, client_secret: str, refresh_token: str) -> str:
-    resp = httpx.post(
+    resp = _pub_post(
         "https://oauth2.googleapis.com/token",
         data={
             "client_id": client_id,
@@ -1078,7 +1386,7 @@ def _publish_youtube_short(
         },
     }
     video_bytes = video_path.read_bytes()
-    init_resp = httpx.post(
+    init_resp = _pub_post(
         "https://www.googleapis.com/upload/youtube/v3/videos",
         params={"uploadType": "resumable", "part": "snippet,status"},
         headers={
@@ -1096,7 +1404,7 @@ def _publish_youtube_short(
     if not upload_url:
         raise RuntimeError("YouTube não retornou URL de upload resumable.")
 
-    up_resp = httpx.put(
+    up_resp = _pub_put(
         upload_url,
         headers={"Authorization": f"Bearer {access_token}", "Content-Type": "video/mp4"},
         content=video_bytes,
@@ -1116,6 +1424,7 @@ def extend_meta_token(
     app_secret: str,
     short_token: str,
     fb_page_id: str = "",
+    profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Troca um User Access Token curto (1–2h) por um Long-Lived Token (60 dias) e obtém o
     Page Access Token PERMANENTE (sem data de expiração) para a Página do Facebook."""
@@ -1128,9 +1437,11 @@ def extend_meta_token(
             "message": "Preencha App ID, App Secret e um Token atual válido gerado agora no Graph API Explorer.",
         }
     base = f"https://graph.facebook.com/{GRAPH_VERSION}"
+    _proxy_stack = contextlib.ExitStack()
     try:
+        _proxy_stack.enter_context(_publish_proxy_context(profile))
         # 1. Troca token curto -> Long-Lived User Token (~60 dias)
-        r = httpx.get(
+        r = _pub_get(
             f"{base}/oauth/access_token",
             params={
                 "grant_type": "fb_exchange_token",
@@ -1148,7 +1459,7 @@ def extend_meta_token(
 
         # 2. Obtém o Page Access Token PERMANENTE (derivado de Long-Lived User Token nunca expira!)
         pages: list[dict[str, Any]] = []
-        r_acc = httpx.get(
+        r_acc = _pub_get(
             f"{base}/me/accounts",
             params={
                 "fields": "id,name,access_token,instagram_business_account{id,username},connected_instagram_account{id,username}",
@@ -1203,9 +1514,14 @@ def extend_meta_token(
         }
     except Exception as exc:
         return {"ok": False, "message": str(exc)}
+    finally:
+        _proxy_stack.close()
 
 
-def discover_meta_accounts(access_token: str) -> dict[str, Any]:
+def discover_meta_accounts(
+    access_token: str,
+    profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Usa o Token Meta (User Token ou Page Token) para listar automaticamente as Páginas do Facebook,
     seus IDs reais da Graph API, o Page Access Token de cada uma e o Instagram Business ID vinculado."""
     tok = (access_token or "").strip()
@@ -1214,9 +1530,11 @@ def discover_meta_accounts(access_token: str) -> dict[str, Any]:
     base = f"https://graph.facebook.com/{GRAPH_VERSION}"
     pages: list[dict[str, Any]] = []
 
+    _proxy_stack = contextlib.ExitStack()
     try:
+        _proxy_stack.enter_context(_publish_proxy_context(profile))
         # 1. Tenta como User Access Token -> /me/accounts
-        r = httpx.get(
+        r = _pub_get(
             f"{base}/me/accounts",
             params={
                 "fields": "id,name,access_token,instagram_business_account{id,username},connected_instagram_account{id,username}",
@@ -1247,7 +1565,7 @@ def discover_meta_accounts(access_token: str) -> dict[str, Any]:
                 return {"ok": True, "pages": pages, "message": f"{len(pages)} página(s) encontrada(s)!{hint}"}
 
         # 2. Se veio vazio ou deu erro (ex.: já é um Page Access Token), consulta /me diretamente
-        r2 = httpx.get(
+        r2 = _pub_get(
             f"{base}/me",
             params={
                 "fields": "id,name,instagram_business_account{id,username},connected_instagram_account{id,username}",
@@ -1284,6 +1602,8 @@ def discover_meta_accounts(access_token: str) -> dict[str, Any]:
         return {"ok": False, "pages": [], "message": f"Token inválido ou expirado ({r2.status_code}): {err_txt}"}
     except Exception as exc:
         return {"ok": False, "pages": [], "message": str(exc)}
+    finally:
+        _proxy_stack.close()
 
 
 META_REQUIRED_SCOPES: tuple[tuple[str, str, str], ...] = (
@@ -1300,6 +1620,7 @@ def inspect_meta_token(
     access_token: str,
     app_id: str = "",
     app_secret: str = "",
+    profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Faz um Raio-X completo do Token Meta (validade, permanente vs 2h, tipo PAGE/USER e checklist das 6 permissões)."""
     tok = (access_token or "").strip()
@@ -1319,10 +1640,12 @@ def inspect_meta_token(
     app_name = ""
     recommendations: list[str] = []
 
+    _proxy_stack = contextlib.ExitStack()
     try:
+        _proxy_stack.enter_context(_publish_proxy_context(profile))
         # 1. Se temos App ID + App Secret, usa /debug_token oficial (dá validade exata, tipo e escopos!)
         if aid and asec:
-            rd = httpx.get(
+            rd = _pub_get(
                 f"{base}/debug_token",
                 params={"input_token": tok, "access_token": f"{aid}|{asec}"},
                 timeout=15.0,
@@ -1355,7 +1678,7 @@ def inspect_meta_token(
                         granted.add(str(gs["scope"]))
 
         # 2. Complementa com /me e /me/permissions (funciona mesmo sem App ID/Secret!)
-        rme = httpx.get(
+        rme = _pub_get(
             f"{base}/me",
             params={"fields": "id,name,instagram_business_account{id,username}", "access_token": tok},
             timeout=15.0,
@@ -1377,7 +1700,7 @@ def inspect_meta_token(
             }
 
         if not granted:
-            rperm = httpx.get(f"{base}/me/permissions", params={"access_token": tok}, timeout=15.0)
+            rperm = _pub_get(f"{base}/me/permissions", params={"access_token": tok}, timeout=15.0)
             if rperm.status_code == 200:
                 for row in (rperm.json() or {}).get("data") or []:
                     if row.get("status") == "granted" and row.get("permission"):
@@ -1437,9 +1760,23 @@ def inspect_meta_token(
         }
     except Exception as exc:
         return {"ok": False, "is_valid": False, "message": str(exc)}
+    finally:
+        _proxy_stack.close()
 
 
 def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, Any]:
+    try:
+        with _publish_proxy_context(profile) as (active_proxy, _):
+            res = _test_social_connection_inner(platform, profile)
+            if active_proxy and res.get("ok") and res.get("message"):
+                res["proxy_masked"] = mask_proxy_url(active_proxy)
+                res["message"] = f"{res['message']} [via proxy {mask_proxy_url(active_proxy)}]"
+            return res
+    except Exception as exc:
+        return {"ok": False, "message": str(exc)}
+
+
+def _test_social_connection_inner(platform: str, profile: dict[str, Any]) -> dict[str, Any]:
     plat = (platform or "").lower()
     try:
         if plat == "instagram":
@@ -1453,7 +1790,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             if resolve_err:
                 return {"ok": False, "message": resolve_err}
 
-            r = httpx.get(
+            r = _pub_get(
                 f"https://graph.facebook.com/{GRAPH_VERSION}/{resolved_ig}",
                 params={"fields": "id,username,followers_count", "access_token": token},
                 timeout=15.0,
@@ -1465,7 +1802,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             # Verifica permissões essenciais para publicar Reels no Instagram
             missing_ig_perms: list[str] = []
             try:
-                p_resp = httpx.get(
+                p_resp = _pub_get(
                     f"https://graph.facebook.com/{GRAPH_VERSION}/me/permissions",
                     params={"access_token": token},
                     timeout=12.0,
@@ -1512,7 +1849,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             token = (profile.get("fb_access_token") or profile.get("meta_access_token") or "").strip()
             if not fb_id or not token:
                 return {"ok": False, "message": "Preencha o Facebook Page ID e o Access Token."}
-            r = httpx.get(
+            r = _pub_get(
                 f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_id}",
                 params={"fields": "id,name,access_token", "access_token": token},
                 timeout=15.0,
@@ -1526,7 +1863,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             # Verifica se o token realmente tem permissão de publicar (pages_manage_posts)
             missing_perms: list[str] = []
             try:
-                p_resp = httpx.get(
+                p_resp = _pub_get(
                     f"https://graph.facebook.com/{GRAPH_VERSION}/me/permissions",
                     params={"access_token": token},
                     timeout=12.0,
@@ -1559,7 +1896,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             # Confirma se é um Page Token (ou se conseguimos trocar para Page Token)
             if not d.get("access_token"):
                 try:
-                    me_r = httpx.get(
+                    me_r = _pub_get(
                         f"https://graph.facebook.com/{GRAPH_VERSION}/me",
                         params={"fields": "id,name", "access_token": token},
                         timeout=12.0,
@@ -1587,7 +1924,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             token = (profile.get("tiktok_access_token") or "").strip()
             if not token:
                 return {"ok": False, "message": "Preencha o TikTok Access Token."}
-            r = httpx.get(
+            r = _pub_get(
                 "https://open.tiktokapis.com/v2/user/info/",
                 params={"fields": "display_name,username"},
                 headers={"Authorization": f"Bearer {token}"},
@@ -1605,7 +1942,7 @@ def test_social_connection(platform: str, profile: dict[str, Any]) -> dict[str, 
             if not cid or not csec or not rtok:
                 return {"ok": False, "message": "Preencha Client ID, Client Secret e Refresh Token do YouTube."}
             access = _refresh_youtube_access_token(cid, csec, rtok)
-            r = httpx.get(
+            r = _pub_get(
                 "https://www.googleapis.com/youtube/v3/channels",
                 params={"part": "snippet", "mine": "true"},
                 headers={"Authorization": f"Bearer {access}"},
@@ -1710,7 +2047,9 @@ def execute_publish_job(
     if clean_mp4 != video_path:
         tmp_files.append(clean_mp4)
 
+    _proxy_stack = contextlib.ExitStack()
     try:
+        active_proxy, _proxy_src = _proxy_stack.enter_context(_publish_proxy_context(profile))
         # 1. Mixagem opcional de música de fundo por vídeo (só aplica se o usuário marcou neste vídeo!)
         publish_mp4 = clean_mp4
         applied_music_name = ""
@@ -1726,6 +2065,8 @@ def execute_publish_job(
         published_ids: list[str] = []
         skipped: list[str] = []
         notes: list[str] = []
+        if active_proxy:
+            notes.append(f"proxy: {mask_proxy_url(active_proxy)}")
         if applied_music_name:
             notes.append(f"música: {applied_music_name}")
 
@@ -1878,6 +2219,7 @@ def execute_publish_job(
     except Exception as exc:
         return _update_job_atomic(job_id, {"status": "error", "message": str(exc)}) or job
     finally:
+        _proxy_stack.close()
         for tf in tmp_files:
             if tf != video_path and tf.exists():
                 tf.unlink(missing_ok=True)
@@ -2067,38 +2409,40 @@ def publish_facebook_page_photo(
     fb_page_id: str,
     access_token: str,
     scheduled_publish_time: int | None = None,
+    profile: dict[str, Any] | None = None,
 ) -> str:
     """Publica ou agenda nativamente uma imagem (JPG/PNG) numa Página do Facebook via Graph API /{page_id}/photos."""
-    page_token, _ = _resolve_facebook_page_token(fb_page_id, access_token)
-    data: dict[str, Any] = {
-        "access_token": page_token,
-        "caption": caption[:60000],
-    }
-    if scheduled_publish_time:
-        now_ts = int(time.time())
-        if scheduled_publish_time < now_ts + 660:
-            raise RuntimeError(
-                "Agendamento nativo na Meta exige pelo menos 11 minutos no futuro (ou publique agora)."
-            )
-        if scheduled_publish_time > now_ts + 74 * 86400:
-            raise RuntimeError("Agendamento nativo na Meta aceita no máximo 74 dias no futuro.")
-        data["published"] = "false"
-        data["scheduled_publish_time"] = str(int(scheduled_publish_time))
-    else:
-        data["published"] = "true"
+    with _publish_proxy_context(profile):
+        page_token, _ = _resolve_facebook_page_token(fb_page_id, access_token)
+        data: dict[str, Any] = {
+            "access_token": page_token,
+            "caption": caption[:60000],
+        }
+        if scheduled_publish_time:
+            now_ts = int(time.time())
+            if scheduled_publish_time < now_ts + 660:
+                raise RuntimeError(
+                    "Agendamento nativo na Meta exige pelo menos 11 minutos no futuro (ou publique agora)."
+                )
+            if scheduled_publish_time > now_ts + 74 * 86400:
+                raise RuntimeError("Agendamento nativo na Meta aceita no máximo 74 dias no futuro.")
+            data["published"] = "false"
+            data["scheduled_publish_time"] = str(int(scheduled_publish_time))
+        else:
+            data["published"] = "true"
 
-    mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
-    with image_path.open("rb") as fh:
-        r = httpx.post(
-            f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_page_id}/photos",
-            data=data,
-            files={"source": (image_path.name, fh, mime)},
-            timeout=120.0,
-        )
-    if r.status_code >= 400:
-        raise RuntimeError(f"Publicação de foto no Facebook falhou ({r.status_code}): {r.text[:260]}")
-    res = r.json()
-    return str(res.get("post_id") or res.get("id") or "ok")
+        mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
+        with image_path.open("rb") as fh:
+            r = _pub_post(
+                f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_page_id}/photos",
+                data=data,
+                files={"source": (image_path.name, fh, mime)},
+                timeout=120.0,
+            )
+        if r.status_code >= 400:
+            raise RuntimeError(f"Publicação de foto no Facebook falhou ({r.status_code}): {r.text[:260]}")
+        res = r.json()
+        return str(res.get("post_id") or res.get("id") or "ok")
 
 
 class ScheduleWorker:

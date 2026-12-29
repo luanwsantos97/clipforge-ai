@@ -427,6 +427,7 @@ def publish_image_post(post_id: str, req: PublishImagePostRequest) -> dict[str, 
             fb_page_id=fb_id,
             access_token=tok,
             scheduled_publish_time=sched_ts,
+            profile=profile,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

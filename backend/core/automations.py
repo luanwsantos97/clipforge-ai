@@ -940,7 +940,7 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
     """Modo 3: Sorteia lugares reais -> Gera Posts de Imagem 4:5 com fontes -> Publica/Agenda no Facebook."""
     from backend.core.config import IMAGE_POSTS_DIR
     from backend.core.image_posts import create_place_image_post, list_image_posts, save_image_post
-    from backend.core.publisher import _find_profile, publish_facebook_page_photo
+    from backend.core.publisher import _find_profile, _publish_proxy_context, publish_facebook_page_photo
     from backend.core.world_places import pick_random_world_place
 
     cfg = rule.get("config") or {}
@@ -1019,13 +1019,14 @@ def _execute_image_posts(rule: dict[str, Any], settings: dict[str, Any], log_fn)
         if fb_id and fb_tok and "facebook" in (rule.get("platforms") or ["facebook"]):
             try:
                 card_jpg = IMAGE_POSTS_DIR / f"{post['id']}_card.jpg"
-                remote_id = publish_facebook_page_photo(
-                    image_path=card_jpg,
-                    caption=str(post.get("caption") or ""),
-                    fb_page_id=fb_id,
-                    access_token=fb_tok,
-                    scheduled_publish_time=sched_ts,
-                )
+                with _publish_proxy_context(profile):
+                    remote_id = publish_facebook_page_photo(
+                        image_path=card_jpg,
+                        caption=str(post.get("caption") or ""),
+                        fb_page_id=fb_id,
+                        access_token=fb_tok,
+                        scheduled_publish_time=sched_ts,
+                    )
                 post["meta_remote_id"] = remote_id
                 post["meta_profile_id"] = (profile or {}).get("id")
                 plats = set(post.get("published_platforms") or [])

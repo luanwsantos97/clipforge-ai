@@ -17,6 +17,7 @@ from backend.core.publisher import (
     inspect_meta_token,
     load_jobs,
     sync_due_meta_scheduled_jobs,
+    test_publish_proxy,
     test_social_connection,
 )
 
@@ -165,23 +166,38 @@ def test_connection(body: dict[str, Any]) -> dict[str, Any]:
 @router.post("/discover-meta")
 def discover_meta(body: dict[str, Any]) -> dict[str, Any]:
     token = str(body.get("access_token") or "")
-    return discover_meta_accounts(token)
+    profile = body.get("profile") if isinstance(body.get("profile"), dict) else None
+    return discover_meta_accounts(token, profile=profile)
 
 
 @router.post("/extend-meta-token")
 def extend_meta(body: dict[str, Any]) -> dict[str, Any]:
+    profile = body.get("profile") if isinstance(body.get("profile"), dict) else None
     return extend_meta_token(
         app_id=str(body.get("app_id") or ""),
         app_secret=str(body.get("app_secret") or ""),
         short_token=str(body.get("access_token") or ""),
         fb_page_id=str(body.get("fb_page_id") or ""),
+        profile=profile,
     )
 
 
 @router.post("/inspect-meta-token")
 def inspect_meta(body: dict[str, Any]) -> dict[str, Any]:
+    profile = body.get("profile") if isinstance(body.get("profile"), dict) else None
     return inspect_meta_token(
         access_token=str(body.get("access_token") or ""),
         app_id=str(body.get("app_id") or ""),
         app_secret=str(body.get("app_secret") or ""),
+        profile=profile,
+    )
+
+
+@router.post("/test-proxy")
+def test_proxy_endpoint(body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Testa um proxy HTTP/HTTPS/SOCKS5 (ou o proxy da página/global) e retorna o IP real de saída + país/ISP."""
+    payload = body or {}
+    return test_publish_proxy(
+        proxy_url=payload.get("proxy_url"),
+        profile=payload.get("profile") if isinstance(payload.get("profile"), dict) else None,
     )

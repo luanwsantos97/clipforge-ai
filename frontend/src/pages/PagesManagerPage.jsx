@@ -5,6 +5,7 @@ import {
   Upload,
   Save,
   Eye,
+  EyeOff,
   Loader2,
   CheckCircle2,
   Wand2,
@@ -20,6 +21,8 @@ import {
   HelpCircle,
   ExternalLink,
   Image as ImageIcon,
+  Globe,
+  ShieldCheck,
 } from 'lucide-react'
 import { api } from '../api/client'
 import SocialConnectWizard from '../components/SocialConnectWizard'
@@ -62,6 +65,28 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
   const [showGuide, setShowGuide] = useState(false)
   const [testingNet, setTestingNet] = useState(false)
   const [testNetResult, setTestNetResult] = useState(null)
+  const [testingProxy, setTestingProxy] = useState(false)
+  const [proxyTestResult, setProxyTestResult] = useState(null)
+  const [showProxyPass, setShowProxyPass] = useState(false)
+
+  const handleTestProxy = async () => {
+    if (!activeProfile) return
+    setTestingProxy(true)
+    setProxyTestResult(null)
+    try {
+      const res = await api.testPublishProxy({
+        proxy_url: activeProfile.proxy_url || '',
+        profile: activeProfile,
+      })
+      setProxyTestResult(res)
+      notify(res.message, res.ok ? 'success' : 'error')
+    } catch (err) {
+      setProxyTestResult({ ok: false, message: err.message })
+      notify(err.message, 'error')
+    } finally {
+      setTestingProxy(false)
+    }
+  }
 
   const handleTestSocial = async (platform) => {
     if (!activeProfile) return
@@ -93,6 +118,11 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
   const profiles = viral.profiles || []
   const activeProfile =
     profiles.find((p) => p.id === viral.active_profile_id) || profiles[0] || null
+
+  useEffect(() => {
+    setProxyTestResult(null)
+    setTestNetResult(null)
+  }, [activeProfile?.id])
 
   const updateActiveProfile = (patch) => {
     if (!activeProfile) return
@@ -1185,6 +1215,88 @@ export default function PagesManagerPage({ settings, onSettingsUpdated, notify }
                     </div>
                   </div>
                 )}
+
+                {/* Proxy Dedicado da Página (IP Isolado · Anti-Ban) */}
+                <div className="p-3.5 rounded-xl bg-zinc-950/75 border border-emerald-500/25 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="text-xs font-bold text-emerald-200">
+                        Proxy Dedicado desta Página (IP Isolado · Anti-Ban)
+                      </span>
+                      {activeProfile.proxy_url?.trim() ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+                          IP Próprio Ativo
+                        </span>
+                      ) : settings?.safety?.publish_proxy_url?.trim() ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/15 border border-sky-500/35 text-sky-300">
+                          Usando Proxy Global
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400">
+                          Opcional (Rede Direta)
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowProxyPass((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      {showProxyPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showProxyPass ? 'Ocultar' : 'Mostrar'}
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    Todas as publicações, agendamentos e validações de API desta página sairão por este IP (nunca pela sua rede real). Aceita{' '}
+                    <code className="text-zinc-300">http://user:senha@ip:porta</code>,{' '}
+                    <code className="text-zinc-300">socks5://user:senha@ip:porta</code> ou{' '}
+                    <code className="text-zinc-300">ip:porta:user:senha</code>.
+                    <br />
+                    <span className="text-zinc-500">
+                      Dica anti-ban: use 1 <strong>Proxy Residencial ISP Estático</strong> exclusivo por conta (ex.: Proxy-Seller ou IPRoyal, região Brasil). Deixe vazio para herdar o Proxy Global em Configurações → Modo Proteção.
+                    </span>
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type={showProxyPass ? 'text' : 'password'}
+                      value={activeProfile.proxy_url || ''}
+                      onChange={(e) => {
+                        updateActiveProfile({ proxy_url: e.target.value })
+                        setProxyTestResult(null)
+                      }}
+                      placeholder="http://usuario:senha@ip:porta  ou  ip:porta:usuario:senha  ou  socks5://..."
+                      className="flex-1 bg-zinc-900 border border-zinc-800 focus:border-emerald-500/60 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestProxy}
+                      disabled={testingProxy}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {testingProxy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      {testingProxy ? 'Verificando IP...' : 'Testar Proxy & Ver IP'}
+                    </button>
+                  </div>
+
+                  {proxyTestResult && (
+                    <div
+                      className={`p-2.5 rounded-xl border text-[11px] leading-relaxed ${
+                        proxyTestResult.ok
+                          ? 'bg-emerald-950/45 border-emerald-600/50 text-emerald-200'
+                          : 'bg-red-950/45 border-red-600/50 text-red-200'
+                      }`}
+                    >
+                      {proxyTestResult.message}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
                   <button

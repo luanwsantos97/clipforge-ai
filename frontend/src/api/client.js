@@ -248,11 +248,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ platform, profile }),
     }),
-  discoverMetaPages: (accessToken) =>
+  discoverMetaPages: (accessToken, profile = null) =>
     request('/api/publish/discover-meta', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ access_token: accessToken }),
+      body: JSON.stringify(profile ? { access_token: accessToken, profile } : { access_token: accessToken }),
     }),
   extendMetaToken: (payload) =>
     request('/api/publish/extend-meta-token', {
@@ -265,6 +265,12 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+    }),
+  testPublishProxy: (payload) =>
+    request('/api/publish/test-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
     }),
 
   getRadarNiches: () => request('/api/radar/niches'),

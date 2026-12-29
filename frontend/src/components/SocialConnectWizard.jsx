@@ -25,8 +25,74 @@ import {
   Infinity as InfinityIcon,
   Layers,
   Info,
+  Image as ImageIcon,
+  ZoomIn,
+  Globe,
 } from 'lucide-react'
 import { api } from '../api/client'
+
+const STEP_VISUAL_GUIDES = {
+  meta_0: {
+    src: '/guides/meta_passo_1_vinculo.png',
+    title: 'Guia Visual · Passo 1: Instagram Profissional & Vínculo',
+    caption: 'Onde ativar a conta profissional no celular e confirmar o vínculo em Contas Vinculadas.',
+  },
+  meta_1: {
+    src: '/guides/meta_passo_2_app_meta.png',
+    title: 'Guia Visual · Passo 2: Onde pegar o App ID e Chave Secreta',
+    caption: 'No menu esquerdo do Meta for Developers: Configurações do app → Básico → Mostrar Chave Secreta.',
+  },
+  meta_2: {
+    src: '/guides/meta_passo_3_graph_explorer.png',
+    title: 'Guia Visual · Passo 3: Os 5 pontos exatos no Graph API Explorer',
+    caption: 'Mantenha em "Token do usuário" (NÃO Página!) e marque sua Página + Instagram no pop-up do Facebook.',
+  },
+  meta_3: {
+    src: '/guides/meta_passo_4_permanente.png',
+    title: 'Guia Visual · Passo 4: Token Permanente + IDs em 1 clique',
+    caption: 'Cole o token EAA..., clique no botão verde e escolha sua página na lista abaixo.',
+  },
+  meta_4: {
+    src: '/guides/meta_passo_5_raiox_salvar.png',
+    title: 'Guia Visual · Passo 5: Raio-X, Teste ao Vivo e Salvar',
+    caption: 'Confirme o selo PERMANENTE + 6/6 permissões OK, teste IG + FB e clique em Salvar Conexão.',
+  },
+  tiktok_0: {
+    src: '/guides/tiktok_guia_conexao.png',
+    title: 'Guia Visual · Fluxo completo do TikTok (Modo Inbox)',
+    caption: 'Resumo dos 3 passos: Criar App → Ativar escopos Inbox → Colar token OAuth2.',
+  },
+  tiktok_1: {
+    src: '/guides/tiktok_guia_conexao.png',
+    title: 'Guia Visual · Escopos recomendados do TikTok',
+    caption: 'user.info.basic + video.upload liberam envio imediato para Rascunhos (Inbox).',
+  },
+  tiktok_2: {
+    src: '/guides/tiktok_guia_conexao.png',
+    title: 'Guia Visual · Colar Token, Testar e Salvar',
+    caption: 'Cole o Access Token OAuth2, deixe em Rascunhos / Inbox, teste e salve.',
+  },
+  youtube_0: {
+    src: '/guides/youtube_guia_conexao.png',
+    title: 'Guia Visual · Fluxo completo do YouTube Shorts (OAuth 2.0)',
+    caption: 'Ative a YouTube Data API v3, crie credenciais Web e gere o Refresh Token no Playground.',
+  },
+  youtube_1: {
+    src: '/guides/youtube_guia_conexao.png',
+    title: 'Guia Visual · Credenciais OAuth Web no Google Cloud',
+    caption: 'Lembre de cadastrar developers.google.com/oauthplayground como URI de redirecionamento.',
+  },
+  youtube_2: {
+    src: '/guides/youtube_guia_conexao.png',
+    title: 'Guia Visual · Refresh Token no OAuth 2.0 Playground',
+    caption: 'Clique na engrenagem → Use your own OAuth credentials → autorize youtube.upload.',
+  },
+  youtube_3: {
+    src: '/guides/youtube_guia_conexao.png',
+    title: 'Guia Visual · Colar chaves, Testar e Salvar',
+    caption: 'Com Client ID, Client Secret e Refresh Token salvos, o ClipForge renova o token sozinho.',
+  },
+}
 
 const META_SCOPES = [
   { name: 'pages_show_list', desc: 'Listar suas Páginas do Facebook' },
@@ -118,6 +184,8 @@ export default function SocialConnectWizard({
   const [showSecrets, setShowSecrets] = useState(false)
   const [copiedKey, setCopiedKey] = useState('')
   const [showTrouble, setShowTrouble] = useState(false)
+  const [showVisualGuide, setShowVisualGuide] = useState(true)
+  const [zoomedGuide, setZoomedGuide] = useState(null)
 
   // Estados de ações Meta / Redes
   const [rawInputToken, setRawInputToken] = useState(
@@ -136,6 +204,7 @@ export default function SocialConnectWizard({
   const totalSteps = currentTab.steps.length
   const currentStep = currentTab.steps[stepIdx] || currentTab.steps[0]
   const progressPct = Math.round(((stepIdx + 1) / totalSteps) * 100)
+  const currentVisualGuide = STEP_VISUAL_GUIDES[`${tabId}_${stepIdx}`] || null
 
   const igConnected = Boolean(profile?.ig_user_id && profile?.meta_access_token)
   const fbConnected = Boolean(profile?.fb_page_id && (profile?.fb_access_token || profile?.meta_access_token))
@@ -196,6 +265,7 @@ export default function SocialConnectWizard({
           app_secret: profile.meta_app_secret.trim(),
           access_token: tok,
           fb_page_id: profile?.fb_page_id || '',
+          profile,
         })
         if (res.ok && res.pages?.length > 0) {
           setDiscoveredPages(res.pages)
@@ -222,7 +292,7 @@ export default function SocialConnectWizard({
           return
         }
         // Se extendMetaToken não achou /me/accounts (ex.: usuário colou um Page Token), cai no discoverMetaPages
-        const disc = await api.discoverMetaPages(tok)
+        const disc = await api.discoverMetaPages(tok, profile)
         if (disc.ok && disc.pages?.length) {
           setDiscoveredPages(disc.pages)
           setActionBanner({
@@ -243,7 +313,7 @@ export default function SocialConnectWizard({
         notify(res.message || disc.message, 'error')
       } else {
         // Sem App ID/Secret: apenas descobre as páginas e avisa sobre permanente
-        const disc = await api.discoverMetaPages(tok)
+        const disc = await api.discoverMetaPages(tok, profile)
         setDiscoveredPages(disc.pages || [])
         if (disc.ok) {
           setActionBanner({
@@ -297,6 +367,7 @@ export default function SocialConnectWizard({
         access_token: tok,
         app_id: profile?.meta_app_id || '',
         app_secret: profile?.meta_app_secret || '',
+        profile,
       })
       setTokenXray(res)
       notify(res.message, res.ok ? 'success' : 'error')
@@ -505,16 +576,69 @@ export default function SocialConnectWizard({
           <div className="md:col-span-8 p-6 flex flex-col justify-between gap-6 bg-[#090910]">
             <div className="space-y-4">
               {/* Cabeçalho do Passo */}
-              <div>
-                <span
-                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-gradient-to-r ${currentTab.color}`}
-                >
-                  PASSO {stepIdx + 1} DE {totalSteps} · {currentTab.name.toUpperCase()}
-                </span>
-                <h3 className="text-lg font-extrabold text-white mt-2 tracking-tight">
-                  {currentStep.title}
-                </h3>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <span
+                    className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-gradient-to-r ${currentTab.color}`}
+                  >
+                    PASSO {stepIdx + 1} DE {totalSteps} · {currentTab.name.toUpperCase()}
+                  </span>
+                  <h3 className="text-lg font-extrabold text-white mt-2 tracking-tight">
+                    {currentStep.title}
+                  </h3>
+                </div>
+                {currentVisualGuide && (
+                  <button
+                    type="button"
+                    onClick={() => setShowVisualGuide((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] font-semibold text-zinc-200 cursor-pointer shrink-0"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-violet-400" />
+                    {showVisualGuide ? 'Ocultar guia visual' : 'Ver imagem de referência'}
+                  </button>
+                )}
               </div>
+
+              {/* Guia Visual Ilustrado do Passo Atual (clique para ampliar em tela cheia) */}
+              {currentVisualGuide && showVisualGuide && (
+                <div className="rounded-2xl bg-zinc-950/90 border border-violet-500/25 overflow-hidden shadow-lg shadow-black/40">
+                  <div className="px-3.5 py-2 border-b border-white/8 flex items-center justify-between gap-2 bg-zinc-900/60">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ImageIcon className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <span className="text-[11px] font-bold text-zinc-200 truncate">
+                        {currentVisualGuide.title}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setZoomedGuide(currentVisualGuide)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-violet-200 text-[10px] font-bold cursor-pointer shrink-0"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                      Ampliar imagem
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setZoomedGuide(currentVisualGuide)}
+                    className="block w-full relative group cursor-zoom-in bg-[#0b0b12]"
+                    title="Clique para abrir a imagem em tela cheia"
+                  >
+                    <img
+                      src={currentVisualGuide.src}
+                      alt={currentVisualGuide.title}
+                      className="w-full h-auto max-h-[250px] object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
+                    />
+                    <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/75 border border-white/15 text-[10px] font-semibold text-white opacity-85 group-hover:opacity-100 inline-flex items-center gap-1">
+                      <ZoomIn className="w-3 h-3 text-violet-300" />
+                      Clique para ampliar
+                    </span>
+                  </button>
+                  <div className="px-3.5 py-2 text-[11px] text-zinc-400 border-t border-white/5 bg-zinc-900/35">
+                    {currentVisualGuide.caption}
+                  </div>
+                </div>
+              )}
 
               {/* ================= META PASSO 1: PRÉ-REQUISITOS ================= */}
               {tabId === 'meta' && stepIdx === 0 && (
@@ -860,7 +984,7 @@ export default function SocialConnectWizard({
                   </p>
 
                   {/* Resumo atual */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div className="p-3 rounded-xl bg-zinc-900/70 border border-white/8 text-xs">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Facebook Page</div>
                       <div className="font-mono text-zinc-200 mt-1 truncate">
@@ -871,6 +995,19 @@ export default function SocialConnectWizard({
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Instagram Business</div>
                       <div className="font-mono text-zinc-200 mt-1 truncate">
                         {profile?.ig_user_id || <span className="text-zinc-500">Não preenchido</span>}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-900/70 border border-white/8 text-xs">
+                      <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold flex items-center gap-1">
+                        <Globe className="w-3 h-3 text-emerald-400" />
+                        Proxy de Saída
+                      </div>
+                      <div className="mt-1 truncate text-[11px]">
+                        {profile?.proxy_url?.trim() ? (
+                          <span className="text-emerald-300 font-semibold">IP Dedicado configurado ✓</span>
+                        ) : (
+                          <span className="text-zinc-400">Herdando Global / Direto</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1336,6 +1473,41 @@ export default function SocialConnectWizard({
           </div>
         </div>
       </div>
+
+      {/* Lightbox de Ampliação em Tela Cheia da Imagem Guia */}
+      {zoomedGuide && (
+        <div
+          onClick={() => setZoomedGuide(null)}
+          className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-6xl rounded-2xl bg-[#0b0b12] border border-white/15 overflow-hidden shadow-2xl cursor-default"
+          >
+            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3 bg-zinc-900/80">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">{zoomedGuide.title}</div>
+                <div className="text-xs text-zinc-400 truncate">{zoomedGuide.caption}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedGuide(null)}
+                className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 cursor-pointer shrink-0"
+                title="Fechar visualização"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 bg-[#090910] flex items-center justify-center max-h-[82vh] overflow-auto">
+              <img
+                src={zoomedGuide.src}
+                alt={zoomedGuide.title}
+                className="max-w-full max-h-[78vh] object-contain rounded-xl"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   )

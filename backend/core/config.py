@@ -178,6 +178,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "download_cooldown_min_sec": 6,
         "download_cooldown_max_sec": 15,
         "download_rate_limit_mbps": 0,
+        "publish_proxy_url": "",
+        "publish_proxy_strict": True,
     },
 }
 

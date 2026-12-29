@@ -132,7 +132,7 @@ def _check_meta_photo_published(remote_id: str, profile_id: str | None) -> bool 
     if not remote_id:
         return None
     try:
-        from backend.core.publisher import GRAPH_VERSION, _find_profile, _resolve_facebook_page_token
+        from backend.core.publisher import GRAPH_VERSION, _find_profile, _pub_get, _publish_proxy_context, _resolve_facebook_page_token
 
         profile = _find_profile(profile_id)
         if not profile:
@@ -141,12 +141,13 @@ def _check_meta_photo_published(remote_id: str, profile_id: str | None) -> bool 
         raw_tok = str(profile.get("fb_access_token") or profile.get("meta_access_token") or "").strip()
         if not fb_id or not raw_tok:
             return None
-        page_tok, _ = _resolve_facebook_page_token(fb_id, raw_tok)
-        r = httpx.get(
-            f"https://graph.facebook.com/{GRAPH_VERSION}/{remote_id}",
-            params={"fields": "is_published,scheduled_publish_time", "access_token": page_tok},
-            timeout=10.0,
-        )
+        with _publish_proxy_context(profile):
+            page_tok, _ = _resolve_facebook_page_token(fb_id, raw_tok)
+            r = _pub_get(
+                f"https://graph.facebook.com/{GRAPH_VERSION}/{remote_id}",
+                params={"fields": "is_published,scheduled_publish_time", "access_token": page_tok},
+                timeout=10.0,
+            )
         if r.status_code == 200:
             data = r.json()
             if "is_published" in data:
